@@ -166,6 +166,28 @@ body {
   display: grid;
   gap: 12px;
   align-content: start;
+  width: 100%;
+  min-width: 0;
+}
+
+/* App routes should never render blank due to hidden toggles. */
+.main-app > #authView {
+  display: none !important;
+}
+
+.main-app > #appView,
+.main-app > #appView[hidden] {
+  display: grid !important;
+  gap: 12px;
+}
+
+#forecast,
+#forecast.tab,
+#forecast.tab.active {
+  display: block !important;
+  width: 100%;
+  min-width: 0;
+  overflow: visible;
 }
 
 .footer {
@@ -238,7 +260,7 @@ body {
 
 .farm-toolbar-grid {
   display: grid;
-  grid-template-columns: 1.2fr 1fr;
+  grid-template-columns: 1fr;
   gap: 12px;
 }
 
@@ -282,6 +304,37 @@ body {
 .farm-form {
   display: grid;
   gap: 8px;
+}
+
+.farm-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(20, 31, 23, 0.48);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1200;
+  padding: 16px;
+}
+
+.farm-modal {
+  width: min(520px, 100%);
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 16px;
+  box-shadow: 0 20px 46px rgba(16, 32, 23, 0.22);
+}
+
+.farm-modal h3 {
+  margin: 0 0 8px;
+}
+
+.farm-modal-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  margin-top: 6px;
 }
 
 .field {
@@ -625,6 +678,15 @@ select {
   border-radius: 14px;
   padding: 14px;
   box-shadow: 0 6px 18px rgba(27, 43, 29, 0.06);
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+article {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
 }
 
 .card h3 {
@@ -1346,7 +1408,6 @@ td {
 
   .btn,
   #gpsBtn,
-  #addFarmBtn,
   #checkWeatherBtn,
   #mapLocateBtn,
   #locationSearchBtn,

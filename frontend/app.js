@@ -17,6 +17,8 @@ const state = {
   presets: {},
   autoRefreshMs: 300000,
   dropPinMode: false,
+  pendingFarmModal: null,
+  recoveringUi: false,
 };
 
 const APP_PAGES = new Set(["dashboard", "forecast", "map", "alerts", "insights", "admin"]);
@@ -24,7 +26,7 @@ const APP_PAGES = new Set(["dashboard", "forecast", "map", "alerts", "insights",
 function currentRoutePage() {
   const path = window.location.pathname || "";
   if (!path.startsWith("/app/")) return "dashboard";
-  const segment = path.split("/")[2] || "dashboard";
+  const segment = (path.split("/")[2] || "dashboard").toLowerCase();
   return APP_PAGES.has(segment) ? segment : "dashboard";
 }
 
@@ -44,6 +46,15 @@ const i18n = {
     farmsTitle: "🚜 My Farms",
     farmsHint: "(My farms)",
     farmSelectionLabel: "Choose Your Farm",
+    farmModalTitle: "Add your farm",
+    farmModalNameLabel: "Farm Name",
+    farmModalCropLabel: "Crop Type",
+    farmModalSizeLabel: "Farm Size (acres)",
+    farmModalSaveBtn: "Save farm",
+    farmModalCancelBtn: "Cancel",
+    farmModalLocationPrefix: "Location",
+    farmCreatePromptRequired: "Please enter farm name, crop type, and acres.",
+    farmCreateFailed: "Failed to save farm. Please try again.",
     heroTitle: "Farm Climate Command Center",
     heroSubtitle: "Live intelligence for irrigation, heat stress, disease prevention, and planning.",
     metricTempTitle: "Farm Temperature",
@@ -219,6 +230,15 @@ const i18n = {
     farmsTitle: "🚜 मेरे खेत",
     farmsHint: "(मेरे खेत)",
     farmSelectionLabel: "अपना खेत चुनें",
+    farmModalTitle: "अपना खेत जोड़ें",
+    farmModalNameLabel: "खेत का नाम",
+    farmModalCropLabel: "फसल का प्रकार",
+    farmModalSizeLabel: "खेत का आकार (एकड़)",
+    farmModalSaveBtn: "खेत सेव करें",
+    farmModalCancelBtn: "रद्द करें",
+    farmModalLocationPrefix: "लोकेशन",
+    farmCreatePromptRequired: "कृपया खेत का नाम, फसल और एकड़ भरें।",
+    farmCreateFailed: "खेत सेव नहीं हो सका। कृपया फिर से कोशिश करें।",
     heroTitle: "फार्म जलवायु कमांड सेंटर",
     heroSubtitle: "सिंचाई, हीट स्ट्रेस, रोग रोकथाम और योजना के लिए लाइव जानकारी।",
     metricTempTitle: "खेत का तापमान",
@@ -418,6 +438,14 @@ const statePresetSelect = document.getElementById("statePresetSelect");
 const districtPresetSelect = document.getElementById("districtPresetSelect");
 const farmsList = document.getElementById("farmsList");
 const farmSelectDropdown = document.getElementById("farmSelectDropdown");
+const farmCreateModal = document.getElementById("farmCreateModal");
+const farmCreateForm = document.getElementById("farmCreateForm");
+const farmModalLocationText = document.getElementById("farmModalLocationText");
+const farmModalNameInput = document.getElementById("farmModalNameInput");
+const farmModalCropInput = document.getElementById("farmModalCropInput");
+const farmModalSizeInput = document.getElementById("farmModalSizeInput");
+const farmModalError = document.getElementById("farmModalError");
+const farmModalCancelBtn = document.getElementById("farmModalCancelBtn");
 const settingsMsg = document.getElementById("settingsMsg");
 const gpsStatus = document.getElementById("gpsStatus");
 const actionStatus = document.getElementById("actionStatus");
@@ -451,7 +479,8 @@ function applyTranslations() {
     "heroTitle", "heroSubtitle", "metricTempTitle", "metricSoilTitle", "metricNdviTitle", "metricWindTitle",
     "mapTitle", "ndviLegendText", "forecastHeaderTime", "forecastHeaderTemp", "forecastHeaderHumidity",
     "forecastHeaderRain", "alertsTitle", "alertsHint", "adviceTitle", "adviceHint", "adviceStepsTitle", "historyChartTitle", "comparisonChartTitle", "insightsSimpleTitle", "insightsSimpleHint", "settingsTitle", "settingsHelpText",
-    "farmSelectionLabel", "farmsHint", "gpsHint", "addFarmHint", "mapGuideBubble", "howToUseTitle", "guideStep1",
+    "farmSelectionLabel", "farmModalTitle", "farmModalNameLabel", "farmModalCropLabel", "farmModalSizeLabel",
+    "farmModalSaveBtn", "farmModalCancelBtn", "farmsHint", "gpsHint", "mapGuideBubble", "howToUseTitle", "guideStep1",
     "guideStep2", "guideStep3", "guideStep4", "hearInstructionsHint", "tempOutlookTitle", "humidityRainTitle",
     "hyperlocalTitle", "statusTitle", "forecastSimpleHeading", "forecastCardsHint", "forecastChartTitle", "forecastTimelineTitle", "forecastTableTitle",
   ];
@@ -463,7 +492,7 @@ function applyTranslations() {
 
   const locationSearchBtn = document.getElementById("locationSearchBtn");
   const applyPresetBtn = document.getElementById("applyPresetBtn");
-  const addFarmBtn = document.getElementById("addFarmBtn");
+  const farmModalSaveBtn = document.getElementById("farmModalSaveBtn");
   const saveSettingsBtn = document.getElementById("saveSettingsBtn");
   const logoutBtn = document.getElementById("logoutBtn");
   const gpsBtn = document.getElementById("gpsBtn");
@@ -477,7 +506,7 @@ function applyTranslations() {
 
   if (locationSearchBtn) locationSearchBtn.textContent = t("find");
   if (applyPresetBtn) applyPresetBtn.textContent = t("apply");
-  if (addFarmBtn) addFarmBtn.textContent = t("saveFarm");
+  if (farmModalSaveBtn) farmModalSaveBtn.textContent = t("farmModalSaveBtn");
   if (saveSettingsBtn) saveSettingsBtn.textContent = t("saveSettings");
   if (logoutBtn) logoutBtn.textContent = t("logout");
   if (gpsBtn) gpsBtn.textContent = t("useMyLocation");
@@ -490,6 +519,10 @@ function applyTranslations() {
   if (mobileNavWeather) mobileNavWeather.textContent = t("mobileNavWeather");
   if (loginModeBtn) loginModeBtn.textContent = t("login");
   if (signupModeBtn) signupModeBtn.textContent = t("signup");
+
+  if (farmModalLocationText && state.pendingFarmModal?.lat != null && state.pendingFarmModal?.lon != null) {
+    farmModalLocationText.textContent = `${t("farmModalLocationPrefix")}: ${Number(state.pendingFarmModal.lat).toFixed(5)}, ${Number(state.pendingFarmModal.lon).toFixed(5)}`;
+  }
 
   setMode(state.mode);
   renderFarms();
@@ -557,6 +590,122 @@ function showActionStatus(message, tone = "good") {
     actionStatus.textContent = "";
     actionStatus.classList.remove("good", "moderate", "risk");
   }, 3500);
+}
+
+function closeFarmCreateModal() {
+  if (!farmCreateModal) return;
+  farmCreateModal.hidden = true;
+  if (farmModalError) {
+    farmModalError.hidden = true;
+    farmModalError.textContent = "";
+  }
+}
+
+function openFarmCreateModal(lat, lon, defaults = {}) {
+  if (!farmCreateModal) return Promise.resolve(null);
+
+  const defaultName = String(defaults.name || "My Farm").trim() || "My Farm";
+  const defaultCrop = String(defaults.crop_type || "Mixed").trim() || "Mixed";
+  const defaultSize = Number(defaults.farm_size_acres || 1);
+
+  if (farmModalLocationText) {
+    farmModalLocationText.textContent = `${t("farmModalLocationPrefix")}: ${Number(lat).toFixed(5)}, ${Number(lon).toFixed(5)}`;
+  }
+  if (farmModalNameInput) farmModalNameInput.value = defaultName;
+  if (farmModalCropInput) farmModalCropInput.value = defaultCrop;
+  if (farmModalSizeInput) farmModalSizeInput.value = String(Number.isFinite(defaultSize) ? Math.max(defaultSize, 0.1) : 1);
+  if (farmModalError) {
+    farmModalError.hidden = true;
+    farmModalError.textContent = "";
+  }
+
+  farmCreateModal.hidden = false;
+  if (farmModalNameInput) farmModalNameInput.focus();
+
+  return new Promise((resolve) => {
+    state.pendingFarmModal = { resolve, lat: Number(lat), lon: Number(lon) };
+  });
+}
+
+function resolveFarmCreateModal(result) {
+  if (!state.pendingFarmModal) return;
+  const resolver = state.pendingFarmModal.resolve;
+  state.pendingFarmModal = null;
+  closeFarmCreateModal();
+  resolver(result);
+}
+
+function findFarmByCoordinates(lat, lon, tolerance = 0.0008) {
+  const targetLat = Number(lat);
+  const targetLon = Number(lon);
+  if (!Number.isFinite(targetLat) || !Number.isFinite(targetLon)) return null;
+
+  return state.farms.find((farm) => {
+    const farmLat = Number(farm.lat);
+    const farmLon = Number(farm.lon);
+    return Math.abs(farmLat - targetLat) <= tolerance && Math.abs(farmLon - targetLon) <= tolerance;
+  }) || null;
+}
+
+async function createFarmAtLocation(lat, lon, defaults = {}) {
+  const modalResult = await openFarmCreateModal(lat, lon, defaults);
+  if (!modalResult || !modalResult.save) return null;
+
+  const response = await apiRequest("/farms", {
+    method: "POST",
+    body: JSON.stringify({
+      name: modalResult.name,
+      crop_type: modalResult.crop_type,
+      farm_size_acres: modalResult.farm_size_acres,
+      lat: Number(lat),
+      lon: Number(lon),
+    }),
+  });
+
+  if (!response.ok) {
+    showActionStatus(t("farmCreateFailed"), "risk");
+    return null;
+  }
+
+  const data = await response.json();
+  return data?.farm || null;
+}
+
+async function ensureFarmForLocation(lat, lon, defaults = {}) {
+  const prevState = {
+    lat: state.lat,
+    lon: state.lon,
+    selectedFarmId: state.selectedFarmId,
+    locationMode: state.locationMode,
+  };
+
+  const existing = findFarmByCoordinates(lat, lon);
+  if (existing) {
+    setLocationMode("farm");
+    await selectFarmById(Number(existing.id));
+    await refreshFarmDropdown(Number(existing.id));
+    return true;
+  }
+
+  const createdFarm = await createFarmAtLocation(lat, lon, defaults);
+  if (!createdFarm?.id) {
+    state.lat = prevState.lat;
+    state.lon = prevState.lon;
+    state.selectedFarmId = prevState.selectedFarmId;
+    setLocationMode(prevState.locationMode);
+    if (latInput) latInput.value = state.lat;
+    if (lonInput) lonInput.value = state.lon;
+    return false;
+  }
+
+  const farmId = Number(createdFarm.id);
+  setLocationMode("farm");
+  state.selectedFarmId = farmId;
+  localStorage.setItem("selectedFarmId", String(farmId));
+  await refreshFarmDropdown(farmId);
+  await selectFarmById(farmId);
+  showActionStatus(t("farmSaved"), "good");
+  return true;
 }
 
 function getCropHealthInfo(bundle) {
@@ -630,6 +779,8 @@ async function selectFarmById(farmId) {
   localStorage.setItem("selectedFarmId", String(state.selectedFarmId));
   state.lat = Number(farm.lat);
   state.lon = Number(farm.lon);
+  localStorage.setItem("lat", String(state.lat));
+  localStorage.setItem("lon", String(state.lon));
   if (latInput) latInput.value = state.lat;
   if (lonInput) lonInput.value = state.lon;
 
@@ -738,7 +889,6 @@ async function refreshAccessToken() {
     });
 
     if (!response.ok) {
-      doLogout();
       return false;
     }
 
@@ -747,7 +897,6 @@ async function refreshAccessToken() {
     localStorage.setItem("accessToken", state.accessToken);
     return true;
   } catch (_err) {
-    doLogout();
     return false;
   }
 }
@@ -779,6 +928,12 @@ function doLogout() {
 }
 
 function showAuth() {
+  const isAppRoute = String(window.location.pathname || "").startsWith("/app/");
+  if (isAppRoute) {
+    if (authView) authView.hidden = true;
+    if (appView) appView.hidden = false;
+    return;
+  }
   if (authView) authView.hidden = false;
   if (appView) appView.hidden = true;
   if (profileCard) profileCard.innerHTML = `<p class='muted'>${t("loggedOut")}</p>`;
@@ -798,29 +953,47 @@ function showApp() {
 }
 
 function switchTab(tabId) {
-  for (const tab of document.querySelectorAll(".tab")) tab.classList.toggle("active", tab.id === tabId);
-  for (const btn of document.querySelectorAll(".nav-btn")) btn.classList.toggle("active", btn.dataset.tab === tabId);
+  const tabs = Array.from(document.querySelectorAll(".tab"));
+  if (!tabs.length) return;
 
-  if (tabId === "dashboard") {
+  const hasTarget = tabs.some((tab) => tab.id === tabId);
+  const safeTabId = hasTarget ? tabId : (tabs[0]?.id || tabId);
+
+  for (const tab of tabs) tab.classList.toggle("active", tab.id === safeTabId);
+  for (const btn of document.querySelectorAll(".nav-btn")) btn.classList.toggle("active", btn.dataset.tab === safeTabId);
+
+  if (safeTabId === "dashboard") {
     if (tempChart) tempChart.resize();
     if (humidityChart) humidityChart.resize();
     if (hyperLocalChart) hyperLocalChart.resize();
   }
 
-  if (tabId === "forecast") {
+  if (safeTabId === "forecast") {
     if (forecastQuickChart) forecastQuickChart.resize();
   }
 
-  if (tabId === "insights") {
+  if (safeTabId === "insights") {
     if (historyChart) historyChart.resize();
     if (comparisonChart) comparisonChart.resize();
   }
 
-  if (tabId === "map") {
+  if (safeTabId === "map") {
     setTimeout(() => {
       if (farmMap) farmMap.invalidateSize();
     }, 150);
   }
+}
+
+function syncRouteVisibility() {
+  const page = currentRoutePage();
+  const tabs = Array.from(document.querySelectorAll(".tab"));
+  if (!tabs.length) return;
+
+  const target = tabs.find((tab) => tab.id === page) || tabs[0];
+  for (const tab of tabs) tab.classList.toggle("active", tab === target);
+
+  // Defensive display guard in case any stale CSS/JS state previously hid tab content.
+  target.style.display = "block";
 }
 
 function renderMetrics(bundle) {
@@ -1514,7 +1687,7 @@ function setDropPinMode(enabled) {
 
   if (dropPinHint) {
     if (!state.selectedFarmId) dropPinHint.textContent = "Select a farm first.";
-    else if (state.dropPinMode) dropPinHint.textContent = "Tap on map to save a pin and farm.";
+    else if (state.dropPinMode) dropPinHint.textContent = "Tap on map to save a plot for this farm.";
     else dropPinHint.textContent = "Select a farm, then enable drop pin.";
   }
 }
@@ -1627,13 +1800,6 @@ async function savePlotFromMap(lat, lon) {
   }
 
   await loadPlotsForSelectedFarm();
-
-  // Keep existing plot workflow, and additionally sync pin into My Farms.
-  try {
-    await createFarmFromPin(lat, lon);
-  } catch (_err) {
-    setGpsStatus("Plot saved, but farm sync failed. You can still add farm manually.");
-  }
 }
 
 async function deletePlot(plotId) {
@@ -1665,14 +1831,11 @@ function renderMap(lat, lon) {
 
       const clickedLat = Number(event.latlng.lat);
       const clickedLon = Number(event.latlng.lng);
-      const saveFarm = window.confirm("Save this location as a farm?");
-      if (!saveFarm) return;
-
-      try {
-        await createFarmFromPin(clickedLat, clickedLon);
-      } catch (_err) {
-        setGpsStatus("Unable to save pinned farm. Please try again.");
-      }
+      await ensureFarmForLocation(clickedLat, clickedLon, {
+        name: "Map Farm",
+        crop_type: "Mixed",
+        farm_size_acres: 1,
+      });
     });
   }
 
@@ -1779,13 +1942,19 @@ async function loadFarms(preferredFarmId = null) {
     state.selectedFarmId = Number(preferredFarmId);
     setLocationMode("farm");
     localStorage.setItem("selectedFarmId", String(state.selectedFarmId));
-  } else if (state.locationMode === "farm" && !state.selectedFarmId && state.farms.length) {
+  } else if (!state.selectedFarmId && state.farms.length) {
     state.selectedFarmId = Number(state.farms[0].id);
+    setLocationMode("farm");
     localStorage.setItem("selectedFarmId", String(state.selectedFarmId));
-  } else if (state.locationMode === "farm" && state.selectedFarmId && !state.farms.some((f) => Number(f.id) === Number(state.selectedFarmId))) {
+  } else if (state.selectedFarmId && !state.farms.some((f) => Number(f.id) === Number(state.selectedFarmId))) {
     state.selectedFarmId = state.farms.length ? Number(state.farms[0].id) : null;
-    if (state.selectedFarmId) localStorage.setItem("selectedFarmId", String(state.selectedFarmId));
-  } else if (state.locationMode !== "farm") {
+    if (state.selectedFarmId) {
+      setLocationMode("farm");
+      localStorage.setItem("selectedFarmId", String(state.selectedFarmId));
+    }
+  }
+
+  if (!state.farms.length) {
     state.selectedFarmId = null;
     localStorage.removeItem("selectedFarmId");
   }
@@ -1803,73 +1972,6 @@ async function refreshFarmDropdown(preferredFarmId = null) {
   await loadUserFarms(preferredFarmId);
 }
 
-function buildFarmPayload(name, lat, lon) {
-  const cropInput = document.getElementById("farmCropInput");
-  const sizeInput = document.getElementById("farmSizeInput");
-  const cropType = (cropInput?.value || "Mixed").trim() || "Mixed";
-  const farmSize = Number(sizeInput?.value || 1);
-
-  return {
-    name,
-    crop_type: cropType,
-    farm_size_acres: Number.isFinite(farmSize) ? farmSize : 1,
-    size: Number.isFinite(farmSize) ? farmSize : 1,
-    lat: Number(lat),
-    lon: Number(lon),
-    latitude: Number(lat),
-    longitude: Number(lon),
-  };
-}
-
-async function saveOrUpdateFarmFromLocation(lat, lon) {
-  const payload = buildFarmPayload("Current Location Farm", lat, lon);
-
-  const targetFarmId = state.selectedFarmId || (state.farms.length ? Number(state.farms[0].id) : null);
-  const endpoint = targetFarmId ? `/farms/${targetFarmId}` : "/farms";
-  const method = targetFarmId ? "PUT" : "POST";
-
-  const response = await apiRequest(endpoint, {
-    method,
-    body: JSON.stringify(payload),
-  });
-
-  if (!response.ok) {
-    throw new Error("Farm save failed");
-  }
-
-  const data = await response.json();
-  if (data?.farm?.id) {
-    state.selectedFarmId = Number(data.farm.id);
-    localStorage.setItem("selectedFarmId", String(state.selectedFarmId));
-  }
-}
-
-async function createFarmFromPin(lat, lon) {
-  const response = await apiRequest("/farms", {
-    method: "POST",
-    body: JSON.stringify(buildFarmPayload("Pinned Farm", lat, lon)),
-  });
-
-  if (!response.ok) {
-    throw new Error("Failed to save pinned farm");
-  }
-
-  const data = await response.json();
-  const newFarmId = Number(data?.farm?.id || 0) || null;
-  if (newFarmId) {
-    state.selectedFarmId = newFarmId;
-    localStorage.setItem("selectedFarmId", String(newFarmId));
-  }
-
-  await refreshFarmDropdown(newFarmId);
-  if (newFarmId) {
-    await selectFarmById(newFarmId);
-  } else {
-    await loadForecast();
-  }
-  setGpsStatus(t("farmSaved"));
-  showActionStatus(t("farmSaved"), "good");
-}
 
 function getGeolocationErrorMessage(error) {
   if (!error || typeof error.code !== "number") {
@@ -1890,34 +1992,29 @@ function getGeolocationErrorMessage(error) {
 }
 
 async function handleDetectedLocation(lat, lon) {
-  setLocationMode("current");
-  state.lat = Number(lat);
-  state.lon = Number(lon);
-
-  if (latInput) latInput.value = state.lat;
-  if (lonInput) lonInput.value = state.lon;
-
-  localStorage.setItem("lat", String(state.lat));
-  localStorage.setItem("lon", String(state.lon));
+  const nextLat = Number(lat);
+  const nextLon = Number(lon);
 
   if (farmMap) {
-    farmMap.setView([state.lat, state.lon], 13);
+    farmMap.setView([nextLat, nextLon], 13);
     if (gpsMarker) farmMap.removeLayer(gpsMarker);
-    gpsMarker = L.marker([state.lat, state.lon]).addTo(farmMap);
+    gpsMarker = L.marker([nextLat, nextLon]).addTo(farmMap);
     gpsMarker.bindPopup("Detected Current Location").openPopup();
   }
 
-  await saveOrUpdateFarmFromLocation(state.lat, state.lon);
-  await refreshFarmDropdown(state.selectedFarmId);
-  if (state.selectedFarmId) {
-    await selectFarmById(state.selectedFarmId);
-    // Keep GPS-selected location as the active forecast source across page navigation.
-    setLocationMode("current");
+  const used = await ensureFarmForLocation(nextLat, nextLon, {
+    name: "Current Location Farm",
+    crop_type: "Mixed",
+    farm_size_acres: 1,
+  });
+  if (!used) {
+    setGpsStatus("Location detected. Farm was not created.");
+    return;
   }
   showActionStatus(t("locationDetected"), "good");
 
   if (farmMap) {
-    farmMap.setView([state.lat, state.lon], 13);
+    farmMap.setView([nextLat, nextLon], 13);
     if (gpsMarker) gpsMarker.openPopup();
   }
 }
@@ -1936,11 +2033,11 @@ function getUserLocation() {
         const lat = Number(position.coords.latitude);
         const lon = Number(position.coords.longitude);
         await handleDetectedLocation(lat, lon);
-        setGpsStatus("Location detected and farm updated.");
+        setGpsStatus("Location detected.");
         showActionStatus(t("locationDetected"), "good");
       } catch (_err) {
-        setGpsStatus("Location detected, but farm update failed. Please try again.");
-        showActionStatus("Location detected but save failed. Try again.", "moderate");
+        setGpsStatus("Location detected, but farm save was not completed.");
+        showActionStatus("Location detected but farm was not saved.", "moderate");
       }
     },
     (error) => {
@@ -1953,49 +2050,6 @@ function getUserLocation() {
       maximumAge: 60000,
     },
   );
-}
-
-async function addFarm(event) {
-  event.preventDefault();
-
-  const name = document.getElementById("farmNameInput").value.trim();
-  const cropType = document.getElementById("farmCropInput").value.trim() || "Mixed";
-  const sizeVal = Number(document.getElementById("farmSizeInput").value || 1);
-
-  if (name.length < 2) {
-    alert("Farm name is required");
-    return;
-  }
-
-  const response = await apiRequest("/farms", {
-    method: "POST",
-    body: JSON.stringify({
-      name,
-      crop_type: cropType,
-      farm_size_acres: sizeVal,
-      size: sizeVal,
-      lat: state.lat,
-      lon: state.lon,
-      latitude: state.lat,
-      longitude: state.lon,
-    }),
-  });
-
-  if (!response.ok) {
-    const text = await response.text();
-    alert(`Failed to save farm: ${text}`);
-    return;
-  }
-
-  const data = await response.json();
-  const newFarmId = Number(data?.farm?.id || 0) || null;
-
-  document.getElementById("addFarmForm").reset();
-  await refreshFarmDropdown(newFarmId);
-  if (newFarmId) {
-    await selectFarmById(newFarmId);
-  }
-  showActionStatus(t("farmSaved"), "good");
 }
 
 async function loadPresets() {
@@ -2036,16 +2090,15 @@ async function applyPresetSelection() {
   if (!districtPresetSelect.value) return;
   const row = JSON.parse(districtPresetSelect.value);
 
-  state.lat = Number(row.lat);
-  state.lon = Number(row.lon);
-  setLocationMode("manual");
-  state.selectedFarmId = null;
-  localStorage.removeItem("selectedFarmId");
-  latInput.value = state.lat;
-  lonInput.value = state.lon;
-  localStorage.setItem("lat", String(state.lat));
-  localStorage.setItem("lon", String(state.lon));
-  await loadForecast();
+  const lat = Number(row.lat);
+  const lon = Number(row.lon);
+  latInput.value = lat;
+  lonInput.value = lon;
+  await ensureFarmForLocation(lat, lon, {
+    name: `${row.name} Farm`,
+    crop_type: "Mixed",
+    farm_size_acres: 1,
+  });
 }
 
 async function searchLocations() {
@@ -2071,18 +2124,16 @@ async function searchLocations() {
     btn.className = "location-item";
     btn.textContent = `${item.label} (${Number(item.lat).toFixed(3)}, ${Number(item.lon).toFixed(3)})`;
     btn.addEventListener("click", async () => {
-      state.lat = Number(item.lat);
-      state.lon = Number(item.lon);
-      setLocationMode("manual");
-      state.selectedFarmId = null;
-      localStorage.removeItem("selectedFarmId");
-      latInput.value = state.lat;
-      lonInput.value = state.lon;
-      localStorage.setItem("lat", String(state.lat));
-      localStorage.setItem("lon", String(state.lon));
+      const lat = Number(item.lat);
+      const lon = Number(item.lon);
+      latInput.value = lat;
+      lonInput.value = lon;
       locationResults.innerHTML = "";
-      await loadForecast();
-      await loadHistoryAndComparison();
+      await ensureFarmForLocation(lat, lon, {
+        name: `${item.label.split(",")[0]} Farm`,
+        crop_type: "Mixed",
+        farm_size_acres: 1,
+      });
     });
     locationResults.appendChild(btn);
   }
@@ -2101,9 +2152,16 @@ async function loadForecast() {
 
   try {
     const response = await apiRequest("/forecast", { method: "POST", body: JSON.stringify(payload) });
+    
+    if (response.status === 401) {
+      console.warn("Forecast: User not authenticated (401). Redirecting to login.");
+      window.location.replace("/login");
+      return;
+    }
+    
     if (!response.ok) {
       const text = await response.text();
-      throw new Error(text || "Failed to load forecast");
+      throw new Error(`API error ${response.status}: ${text || "Failed to load forecast"}`);
     }
 
     const bundle = await response.json();
@@ -2129,6 +2187,13 @@ async function loadForecast() {
     updateLastUpdated(new Date());
     localStorage.setItem("lastUpdatedAt", new Date().toISOString());
     showActionStatus(t("weatherUpdated"), "good");
+  } catch (err) {
+    console.error("Forecast load error:", err);
+    const container = document.getElementById("forecastCardContainer");
+    if (container) {
+      container.innerHTML = `<p style="color: red; padding: 20px;">⚠️ Unable to load forecast data. Error: ${err.message}</p>`;
+    }
+    showActionStatus("Forecast unavailable: " + err.message, "error");
   } finally {
     if (firstLoad) setLoading(false);
   }
@@ -2532,25 +2597,19 @@ if (authForm) authForm.addEventListener("submit", async (event) => {
 const locationForm = document.getElementById("locationForm");
 if (locationForm) locationForm.addEventListener("submit", async (event) => {
   event.preventDefault();
-  setLocationMode("manual");
-  state.selectedFarmId = null;
-  localStorage.removeItem("selectedFarmId");
-  state.lat = Number(latInput?.value);
-  state.lon = Number(lonInput?.value);
-  localStorage.setItem("lat", String(state.lat));
-  localStorage.setItem("lon", String(state.lon));
+  const lat = Number(latInput?.value);
+  const lon = Number(lonInput?.value);
 
   try {
-    await loadForecast();
-    await loadHistoryAndComparison();
-    showActionStatus(t("weatherUpdated"), "good");
+    await ensureFarmForLocation(lat, lon, {
+      name: "Manual Location Farm",
+      crop_type: "Mixed",
+      farm_size_acres: 1,
+    });
   } catch (error) {
     alert(`Forecast load failed: ${error.message}`);
   }
 });
-
-const addFarmForm = document.getElementById("addFarmForm");
-if (addFarmForm) addFarmForm.addEventListener("submit", addFarm);
 
 const locationSearchBtn = document.getElementById("locationSearchBtn");
 if (locationSearchBtn) locationSearchBtn.addEventListener("click", searchLocations);
@@ -2558,8 +2617,51 @@ if (locationSearchBtn) locationSearchBtn.addEventListener("click", searchLocatio
 const applyPresetBtn = document.getElementById("applyPresetBtn");
 if (applyPresetBtn) applyPresetBtn.addEventListener("click", async () => {
   await applyPresetSelection();
-  await loadHistoryAndComparison();
-    showActionStatus(t("weatherUpdated"), "good");
+  showActionStatus(t("weatherUpdated"), "good");
+});
+
+if (farmCreateForm) {
+  farmCreateForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    if (!state.pendingFarmModal) return;
+
+    const name = String(farmModalNameInput?.value || "").trim();
+    const cropType = String(farmModalCropInput?.value || "").trim();
+    const farmSize = Number(farmModalSizeInput?.value || 0);
+
+    if (name.length < 2 || !cropType || !Number.isFinite(farmSize) || farmSize <= 0) {
+      if (farmModalError) {
+        farmModalError.hidden = false;
+        farmModalError.textContent = t("farmCreatePromptRequired");
+      }
+      return;
+    }
+
+    resolveFarmCreateModal({
+      save: true,
+      name,
+      crop_type: cropType,
+      farm_size_acres: Math.max(farmSize, 0.1),
+    });
+  });
+}
+
+if (farmModalCancelBtn) {
+  farmModalCancelBtn.addEventListener("click", () => {
+    resolveFarmCreateModal({ save: false });
+  });
+}
+
+if (farmCreateModal) {
+  farmCreateModal.addEventListener("click", (event) => {
+    if (event.target === farmCreateModal) resolveFarmCreateModal({ save: false });
+  });
+}
+
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && state.pendingFarmModal) {
+    resolveFarmCreateModal({ save: false });
+  }
 });
 
 const settingsForm = document.getElementById("settingsForm");
@@ -2669,8 +2771,10 @@ if (toggleDropPinBtn) {
     return;
   }
 
+  // CHECK AUTHENTICATION FIRST before showing app view
   if (!state.accessToken || !state.username) {
     if (isAppPath) {
+      console.log("No valid token/username found on app path. Redirecting to login.");
       window.location.replace("/login");
       return;
     }
@@ -2678,8 +2782,15 @@ if (toggleDropPinBtn) {
     return;
   }
 
+  // Only show app view if authenticated
+  if (isAppPath) {
+    if (authView) authView.hidden = true;
+    if (appView) appView.hidden = false;
+  }
+
   showApp();
   updateLastUpdated(localStorage.getItem("lastUpdatedAt") || "");
+  syncRouteVisibility();
   switchTab(currentRoutePage());
   try {
     await loadPresets();
@@ -2692,19 +2803,46 @@ if (toggleDropPinBtn) {
     setDropPinMode(false);
 
     if (refreshTimer) clearInterval(refreshTimer);
-    refreshTimer = setInterval(async () => {
-      if (document.hidden) return;
-      try {
-        await loadForecast();
-        await loadHistoryAndComparison();
-        await loadDeliveryLogs();
-        localStorage.setItem("lastUpdatedAt", new Date().toISOString());
-      } catch (_err) {
-        // Keep background refresh silent to avoid disrupting farmer workflow.
-      }
-    }, state.autoRefreshMs);
+    if (currentRoutePage() !== "forecast") {
+      refreshTimer = setInterval(async () => {
+        if (document.hidden) return;
+        try {
+          await loadForecast();
+          await loadHistoryAndComparison();
+          await loadDeliveryLogs();
+          localStorage.setItem("lastUpdatedAt", new Date().toISOString());
+        } catch (_err) {
+          // Keep background refresh silent to avoid disrupting farmer workflow.
+        }
+      }, state.autoRefreshMs);
+    }
   } catch (_error) {
     const statusEl = document.getElementById("settingsMsg") || document.getElementById("authMsg");
     if (statusEl) statusEl.textContent = "Some data could not be loaded. Please refresh.";
   }
 })();
+
+window.addEventListener("pageshow", () => {
+  if (String(window.location.pathname || "").startsWith("/app/")) {
+    // Only show app if user is authenticated
+    if (state.accessToken && state.username) {
+      if (authView) authView.hidden = true;
+      if (appView) appView.hidden = false;
+    } else {
+      window.location.replace("/login");
+      return;
+    }
+  }
+  syncRouteVisibility();
+});
+
+window.addEventListener("error", () => {
+  if (String(window.location.pathname || "").startsWith("/app/")) {
+    // Only show app if user is authenticated
+    if (state.accessToken && state.username) {
+      if (authView) authView.hidden = true;
+      if (appView) appView.hidden = false;
+      syncRouteVisibility();
+    }
+  }
+});
