@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AgroCast Login</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Sora:wght@300;400;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/assets/styles.css?v=20260312b" />
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <span class="brand-badge">AC</span>
+        <div>
+          <h1>AgroCast AI</h1>
+          <p id="brandTagline">Farmer Intelligence Hub</p>
+        </div>
+      </div>
+      <div class="profile-card" id="profileCard">
+        <p class="muted">Not logged in</p>
+      </div>
+      <div class="lang-toggle-wrap">
+        <button class="mini-btn" id="langEnBtn" type="button">English</button>
+        <button class="mini-btn" id="langHiBtn" type="button">हिंदी</button>
+      </div>
+    </aside>
+
+    <main class="main">
+      <section class="auth-wrap" id="authView">
+        <div class="auth-card">
+          <h2>Welcome Back</h2>
+          <p>Plan smarter crops with weather, satellite, and risk insights.</p>
+          <div class="auth-toggle">
+            <button id="loginModeBtn" class="mini-btn active">Login</button>
+            <button id="signupModeBtn" class="mini-btn">Signup</button>
+          </div>
+          <form id="authForm">
+            <div id="nameGroup" class="field" hidden>
+              <label for="nameInput">Name</label>
+              <input id="nameInput" type="text" placeholder="Farmer name" />
+            </div>
+            <div class="field">
+              <label for="usernameInput">Username</label>
+              <input id="usernameInput" type="text" required />
+            </div>
+            <div class="field">
+              <label for="passwordInput">Password</label>
+              <input id="passwordInput" type="password" required minlength="6" />
+            </div>
+            <button class="btn btn-primary full" id="authSubmitBtn" type="submit">Login</button>
+          </form>
+          <p id="authMsg" class="status-msg"></p>
+        </div>
+      </section>
+
+      <section class="app-view" id="appView" hidden></section>
+    </main>
+  </div>
+
+  <script src="/assets/app.js?v=20260312b"></script>
+</body>
+</html>

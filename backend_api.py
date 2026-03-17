@@ -1,0 +1,1011 @@
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+from flask import Flask, jsonify, redirect, render_template, request
+
+from backend_database import (
+    Farm,
+    FarmHistorySnapshot,
+    FarmNotificationChannel,
+    FarmAlertRule,
+    FarmPlot,
+    SessionLocal,
+    User,
+    create_farm_plot,
+    create_db_and_tables,
+    create_farm,
+    create_history_snapshot,
+    delete_farm,
+    delete_plot,
+    get_farm_by_id,
+    get_or_create_alert_rule,
+    get_or_create_notification_channel,
+    get_plot_by_id,
+    get_user_by_username,
+    list_plots_for_farm,
+    list_notification_delivery_logs,
+    list_history_for_farm,
+    list_farms_for_user,
+)
+from data_engine import get_hyperlocal_weather, get_satellite_indices, get_weather_data, search_locations
+from ml_engine import predict_farm_microclimate
+from processor import generate_risk_alerts, get_farmer_advice
+from security import (
+    create_access_token,
+    create_refresh_token,
+    get_bearer_token,
+    get_current_user,
+    require_roles,
+)
+from task_queue import NotificationTask, enqueue_notification_task, start_notification_worker
+
+
+FRONTEND_DIR = Path(__file__).resolve().parent / "frontend"
+TEMPLATE_DIR = Path(__file__).resolve().parent / "templates"
+
+app = Flask(
+    __name__,
+    static_folder=str(FRONTEND_DIR),
+    static_url_path="/assets",
+    template_folder=str(TEMPLATE_DIR),
+)
+app.config["JSON_SORT_KEYS"] = False
+
+
+def _json_error(detail: str, status_code: int):
+    return jsonify({"detail": detail}), status_code
+
+
+def _validate_lat_lon(payload: dict[str, Any]) -> tuple[float, float] | tuple[None, None]:
+    try:
+        lat = float(payload.get("lat"))
+        lon = float(payload.get("lon"))
+    except (TypeError, ValueError):
+        return None, None
+
+    if lat < -90 or lat > 90 or lon < -180 or lon > 180:
+        return None, None
+    return lat, lon
+
+
+INDIA_LOCATION_PRESETS = {
+    "Madhya Pradesh": [
+        {"name": "Indore", "lat": 22.7196, "lon": 75.8577},
+        {"name": "Bhopal", "lat": 23.2599, "lon": 77.4126},
+    ],
+    "Maharashtra": [
+        {"name": "Pune", "lat": 18.5204, "lon": 73.8567},
+        {"name": "Nashik", "lat": 19.9975, "lon": 73.7898},
+    ],
+    "Gujarat": [
+        {"name": "Ahmedabad", "lat": 23.0225, "lon": 72.5714},
+        {"name": "Surat", "lat": 21.1702, "lon": 72.8311},
+        {"name": "Rajkot", "lat": 22.3039, "lon": 70.8022},
+    ],
+    "Uttar Pradesh": [
+        {"name": "Lucknow", "lat": 26.8467, "lon": 80.9462},
+        {"name": "Kanpur", "lat": 26.4499, "lon": 80.3319},
+    ],
+    "Punjab": [
+        {"name": "Ludhiana", "lat": 30.901, "lon": 75.8573},
+        {"name": "Amritsar", "lat": 31.634, "lon": 74.8723},
+    ],
+    "Rajasthan": [
+        {"name": "Jaipur", "lat": 26.9124, "lon": 75.7873},
+        {"name": "Kota", "lat": 25.2138, "lon": 75.8648},
+    ],
+    "Karnataka": [
+        {"name": "Bengaluru", "lat": 12.9716, "lon": 77.5946},
+        {"name": "Mysuru", "lat": 12.2958, "lon": 76.6394},
+    ],
+    "Tamil Nadu": [
+        {"name": "Coimbatore", "lat": 11.0168, "lon": 76.9558},
+        {"name": "Madurai", "lat": 9.9252, "lon": 78.1198},
+    ],
+    "Bihar": [
+        {"name": "Patna", "lat": 25.5941, "lon": 85.1376},
+        {"name": "Gaya", "lat": 24.7955, "lon": 85.0002},
+    ],
+    "West Bengal": [
+        {"name": "Kolkata", "lat": 22.5726, "lon": 88.3639},
+        {"name": "Siliguri", "lat": 26.7271, "lon": 88.3953},
+    ],
+}
+
+
+def _serialize_farm(farm) -> dict[str, Any]:
+    return {
+        "id": farm.id,
+        "name": farm.name,
+        "crop_type": farm.crop_type,
+        "farm_size_acres": float(farm.farm_size_acres),
+        "lat": float(farm.lat),
+        "lon": float(farm.lon),
+        "created_at": farm.created_at.isoformat(),
+    }
+
+
+def _serialize_history_row(row: FarmHistorySnapshot) -> dict[str, Any]:
+    return {
+        "captured_at": row.captured_at.isoformat(),
+        "max_pred_temp": float(row.max_pred_temp),
+        "avg_humidity": float(row.avg_humidity),
+        "max_precip": float(row.max_precip),
+        "ndvi": float(row.ndvi),
+        "soil_moisture": float(row.soil_moisture),
+        "surface_temp": float(row.surface_temp),
+        "alert_count": int(row.alert_count),
+    }
+
+
+def _serialize_plot(plot: FarmPlot) -> dict[str, Any]:
+    return {
+        "id": plot.id,
+        "farm_id": plot.farm_id,
+        "latitude": float(plot.latitude),
+        "longitude": float(plot.longitude),
+        "plot_name": plot.plot_name,
+        "soil_type": plot.soil_type,
+        "crop_stage": plot.crop_stage,
+        "created_at": plot.created_at.isoformat(),
+    }
+
+
+def _serialize_rule(rule: FarmAlertRule) -> dict[str, Any]:
+    return {
+        "max_temp_threshold": float(rule.max_temp_threshold),
+        "min_ndvi_threshold": float(rule.min_ndvi_threshold),
+        "min_soil_moisture_threshold": float(rule.min_soil_moisture_threshold),
+        "max_wind_threshold": float(rule.max_wind_threshold),
+        "max_precip_threshold": float(rule.max_precip_threshold),
+        "is_enabled": bool(rule.is_enabled),
+        "updated_at": rule.updated_at.isoformat() if rule.updated_at else None,
+    }
+
+
+def _serialize_channel(channel: FarmNotificationChannel) -> dict[str, Any]:
+    return {
+        "whatsapp_enabled": bool(channel.whatsapp_enabled),
+        "sms_enabled": bool(channel.sms_enabled),
+        "email_enabled": bool(channel.email_enabled),
+        "whatsapp_number": channel.whatsapp_number,
+        "sms_number": channel.sms_number,
+        "email_address": channel.email_address,
+        "updated_at": channel.updated_at.isoformat() if channel.updated_at else None,
+    }
+
+
+def _build_custom_alerts(
+    prediction_df,
+    weather_df,
+    satellite_data: dict[str, Any],
+    rule: FarmAlertRule | None,
+    channel: FarmNotificationChannel | None,
+) -> list[dict[str, Any]]:
+    if not rule or not rule.is_enabled:
+        return []
+
+    alerts: list[dict[str, Any]] = []
+
+    max_temp = float(prediction_df["predicted_temp"].max())
+    max_precip = float(prediction_df["predicted_precip"].max())
+    avg_wind = float(weather_df["wind_speed"].mean()) if "wind_speed" in weather_df.columns else 0.0
+    ndvi = float(satellite_data.get("NDVI", 0.0))
+    soil = float(satellite_data.get("Soil_Moisture", 0.0))
+
+    if max_temp >= float(rule.max_temp_threshold):
+        alerts.append({
+            "title": "Custom Heat Alert",
+            "msg": f"Predicted temperature {max_temp:.1f}C crossed threshold {rule.max_temp_threshold:.1f}C.",
+            "risk": "CustomHeat",
+            "level": "Warning",
+        })
+
+    if max_precip >= float(rule.max_precip_threshold):
+        alerts.append({
+            "title": "Custom Rain Alert",
+            "msg": f"Rain probability {max_precip:.1f}% crossed threshold {rule.max_precip_threshold:.1f}%.",
+            "risk": "CustomRain",
+            "level": "Warning",
+        })
+
+    if avg_wind >= float(rule.max_wind_threshold):
+        alerts.append({
+            "title": "Custom Wind Alert",
+            "msg": f"Average wind {avg_wind:.1f} km/h crossed threshold {rule.max_wind_threshold:.1f} km/h.",
+            "risk": "CustomWind",
+            "level": "Warning",
+        })
+
+    if ndvi <= float(rule.min_ndvi_threshold):
+        alerts.append({
+            "title": "Custom NDVI Alert",
+            "msg": f"NDVI {ndvi:.2f} is below threshold {rule.min_ndvi_threshold:.2f}.",
+            "risk": "CustomNDVI",
+            "level": "Warning",
+        })
+
+    if soil <= float(rule.min_soil_moisture_threshold):
+        alerts.append({
+            "title": "Custom Soil Moisture Alert",
+            "msg": f"Soil moisture {soil:.2f} is below threshold {rule.min_soil_moisture_threshold:.2f}.",
+            "risk": "CustomSoil",
+            "level": "Warning",
+        })
+
+    channels = []
+    if channel:
+        if channel.whatsapp_enabled and channel.whatsapp_number:
+            channels.append("whatsapp")
+        if channel.sms_enabled and channel.sms_number:
+            channels.append("sms")
+        if channel.email_enabled and channel.email_address:
+            channels.append("email")
+
+    for item in alerts:
+        item["channels"] = channels
+
+    return alerts
+
+
+@app.before_request
+def startup_once() -> None:
+    if not getattr(app, "_db_initialized", False):
+        create_db_and_tables()
+        setattr(app, "_db_initialized", True)
+    if not getattr(app, "_worker_started", False):
+        start_notification_worker()
+        setattr(app, "_worker_started", True)
+
+
+@app.get("/health")
+def health():
+    return jsonify({"status": "ok"})
+
+
+@app.post("/auth/signup")
+def signup():
+    payload = request.get_json(silent=True) or {}
+
+    name = str(payload.get("name", "")).strip()
+    username = str(payload.get("username", "")).strip()
+    password = str(payload.get("password", "")).strip()
+    role = str(payload.get("role", "farmer")).strip().lower()
+
+    if len(name) < 2 or len(username) < 3 or len(password) < 6:
+        return _json_error("Invalid signup payload", 400)
+
+    if role not in {"farmer", "admin"}:
+        role = "farmer"
+
+    db = SessionLocal()
+    try:
+        existing = get_user_by_username(db, username)
+        if existing:
+            return _json_error("Username already exists", 409)
+
+        from backend_database import create_user
+
+        create_user(db, name, username, password, role=role)
+        return jsonify({"message": "Account created successfully"})
+    finally:
+        db.close()
+
+
+@app.post("/auth/login")
+def login():
+    payload = request.get_json(silent=True) or {}
+    username = str(payload.get("username", "")).strip()
+    password = str(payload.get("password", "")).strip()
+
+    if not username or not password:
+        return _json_error("Username and password are required", 400)
+
+    db = SessionLocal()
+    try:
+        user = get_user_by_username(db, username)
+        if not user:
+            return _json_error("Invalid credentials", 401)
+
+        from backend_database import verify_user_password
+
+        if not verify_user_password(user, password):
+            return _json_error("Invalid credentials", 401)
+
+        token = create_access_token({"sub": user.username, "role": user.role})
+        refresh_token = create_refresh_token({"sub": user.username, "role": user.role})
+
+        return jsonify(
+            {
+                "access_token": token,
+                "refresh_token": refresh_token,
+                "token_type": "bearer",
+                "username": user.username,
+                "role": user.role,
+            }
+        )
+    finally:
+        db.close()
+
+
+@app.post("/auth/refresh")
+def refresh_access_token():
+    token = get_bearer_token(request.headers.get("Authorization", ""))
+    if not token:
+        return _json_error("Missing refresh token", 401)
+
+    db = SessionLocal()
+    try:
+        user, error = get_current_user(db, token, expect_refresh=True)
+        if error:
+            return _json_error(error, 401)
+
+        access_token = create_access_token({"sub": user.username, "role": user.role})
+        return jsonify({"access_token": access_token, "token_type": "bearer"})
+    finally:
+        db.close()
+
+
+@app.post("/weather")
+def weather():
+    payload = request.get_json(silent=True) or {}
+    lat, lon = _validate_lat_lon(payload)
+    if lat is None:
+        return _json_error("Invalid latitude/longitude", 400)
+
+    db = SessionLocal()
+    try:
+        user, error = get_current_user(db, get_bearer_token(request.headers.get("Authorization", "")))
+        if error:
+            return _json_error(error, 401)
+
+        weather_df = get_weather_data(lat, lon)
+        return jsonify(
+            {
+                "lat": lat,
+                "lon": lon,
+                "rows": len(weather_df),
+                "weather": weather_df.to_dict(orient="records"),
+                "username": user.username,
+            }
+        )
+    except Exception as exc:
+        return _json_error(f"Weather fetch failed: {exc}", 500)
+    finally:
+        db.close()
+
+
+@app.post("/satellite")
+def satellite():
+    payload = request.get_json(silent=True) or {}
+    lat, lon = _validate_lat_lon(payload)
+    if lat is None:
+        return _json_error("Invalid latitude/longitude", 400)
+
+    db = SessionLocal()
+    try:
+        _, error = get_current_user(db, get_bearer_token(request.headers.get("Authorization", "")))
+        if error:
+            return _json_error(error, 401)
+
+        data = get_satellite_indices(lat, lon)
+        return jsonify({"lat": lat, "lon": lon, "satellite": data})
+    except Exception as exc:
+        return _json_error(f"Satellite fetch failed: {exc}", 500)
+    finally:
+        db.close()
+
+
+@app.post("/forecast")
+def forecast():
+    payload = request.get_json(silent=True) or {}
+    include_raw_weather = bool(payload.get("include_raw_weather", False))
+
+    db = SessionLocal()
+    try:
+        user, error = get_current_user(db, get_bearer_token(request.headers.get("Authorization", "")))
+        if error:
+            return _json_error(error, 401)
+
+        farm_id = payload.get("farm_id")
+        if farm_id is not None:
+            try:
+                farm_id_int = int(farm_id)
+            except (TypeError, ValueError):
+                return _json_error("farm_id must be an integer", 400)
+
+            farm = get_farm_by_id(db, farm_id_int)
+            if not farm or farm.user_id != user.id:
+                return _json_error("Farm not found", 404)
+            lat = float(farm.lat)
+            lon = float(farm.lon)
+        else:
+            lat, lon = _validate_lat_lon(payload)
+            if lat is None:
+                return _json_error("Invalid latitude/longitude", 400)
+
+        weather_df = get_weather_data(lat, lon)
+        hyperlocal_weather = get_hyperlocal_weather(lat, lon)
+        sat_data = get_satellite_indices(lat, lon)
+
+        prediction_df = predict_farm_microclimate(weather_df, sat_data)
+        alerts = generate_risk_alerts(
+            prediction_df=prediction_df,
+            current_weather=weather_df,
+            satellite_data=sat_data,
+        )
+
+        rule = None
+        channel = None
+        if farm_id is not None:
+            rule = get_or_create_alert_rule(db, farm_id_int)
+            channel = get_or_create_notification_channel(db, farm_id_int)
+
+        custom_alerts = _build_custom_alerts(prediction_df, weather_df, sat_data, rule, channel)
+        alerts.extend(custom_alerts)
+
+        notification_delivery = {
+            "enabled": False,
+            "attempted": 0,
+            "sent": 0,
+            "channels": [],
+            "errors": ["Farm-specific channels are required for dispatch"],
+        }
+
+        if farm_id is not None and channel is not None:
+            channel_payload = _serialize_channel(channel)
+            notification_delivery = {
+                "enabled": True,
+                "attempted": len([ch for ch in ["whatsapp", "sms", "email"] if channel_payload.get(f"{ch}_enabled")]),
+                "sent": 0,
+                "channels": [],
+                "errors": [],
+                "queued": bool(custom_alerts),
+            }
+
+            if custom_alerts:
+                enqueue_notification_task(
+                    NotificationTask(
+                        farm_id=farm_id_int,
+                        farm_name=farm.name,
+                        custom_alerts=custom_alerts,
+                        channel_config=channel_payload,
+                        retries_left=2,
+                    )
+                )
+            else:
+                notification_delivery["errors"] = ["No custom alerts to dispatch"]
+
+        response: dict[str, Any] = {
+            "lat": lat,
+            "lon": lon,
+            "satellite": sat_data,
+            "predictions": prediction_df.to_dict(orient="records"),
+            "hyperlocal_forecast": [
+                {
+                    "time": row.get("timestamp"),
+                    "temperature": float(row.get("temperature", 0.0)),
+                    "humidity": float(row.get("humidity", 0.0)),
+                    "rain_probability": float(row.get("rain_probability", 0.0)),
+                }
+                for row in hyperlocal_weather[:48]
+            ],
+            "alerts": alerts,
+            "custom_alerts": custom_alerts,
+            "notification_delivery": notification_delivery,
+            "advice": get_farmer_advice(alerts),
+            "summary": {
+                "max_pred_temp": float(prediction_df["predicted_temp"].max()),
+                "avg_humidity": float(prediction_df["predicted_humidity"].mean()),
+                "max_precip": float(prediction_df["predicted_precip"].max()),
+            },
+        }
+
+        if farm_id is not None:
+            create_history_snapshot(
+                db,
+                farm_id=farm_id_int,
+                max_pred_temp=response["summary"]["max_pred_temp"],
+                avg_humidity=response["summary"]["avg_humidity"],
+                max_precip=response["summary"]["max_precip"],
+                ndvi=float(sat_data.get("NDVI", 0.0)),
+                soil_moisture=float(sat_data.get("Soil_Moisture", 0.0)),
+                surface_temp=float(sat_data.get("Surface_Temp", 0.0)),
+                alert_count=len(alerts),
+            )
+
+        if include_raw_weather:
+            response["weather"] = weather_df.to_dict(orient="records")
+
+        return jsonify(response)
+    except Exception as exc:
+        return _json_error(f"Forecast pipeline failed: {exc}", 500)
+    finally:
+        db.close()
+
+
+@app.post("/farms/add_plot")
+def add_plot():
+    payload = request.get_json(silent=True) or {}
+
+    try:
+        farm_id = int(payload.get("farm_id"))
+    except (TypeError, ValueError):
+        return _json_error("farm_id is required", 400)
+
+    lat, lon = _validate_lat_lon({"lat": payload.get("latitude"), "lon": payload.get("longitude")})
+    if lat is None:
+        return _json_error("Invalid latitude/longitude", 400)
+
+    plot_name = str(payload.get("plot_name", "")).strip() or "Plot"
+    soil_type = str(payload.get("soil_type", "")).strip()
+    crop_stage = str(payload.get("crop_stage", "")).strip()
+
+    db = SessionLocal()
+    try:
+        user, error = get_current_user(db, get_bearer_token(request.headers.get("Authorization", "")))
+        if error:
+            return _json_error(error, 401)
+
+        farm = get_farm_by_id(db, farm_id)
+        if not farm or farm.user_id != user.id:
+            return _json_error("Farm not found", 404)
+
+        plot = create_farm_plot(
+            db,
+            farm_id=farm.id,
+            latitude=lat,
+            longitude=lon,
+            plot_name=plot_name,
+            soil_type=soil_type,
+            crop_stage=crop_stage,
+        )
+        return jsonify({"message": "Plot saved", "plot": _serialize_plot(plot)})
+    finally:
+        db.close()
+
+
+@app.get("/farms/<int:farm_id>/plots")
+def list_plots(farm_id: int):
+    db = SessionLocal()
+    try:
+        user, error = get_current_user(db, get_bearer_token(request.headers.get("Authorization", "")))
+        if error:
+            return _json_error(error, 401)
+
+        farm = get_farm_by_id(db, farm_id)
+        if not farm or farm.user_id != user.id:
+            return _json_error("Farm not found", 404)
+
+        plots = list_plots_for_farm(db, farm_id=farm_id)
+        return jsonify({"count": len(plots), "plots": [_serialize_plot(plot) for plot in plots]})
+    finally:
+        db.close()
+
+
+@app.delete("/plots/<int:plot_id>")
+def remove_plot(plot_id: int):
+    db = SessionLocal()
+    try:
+        user, error = get_current_user(db, get_bearer_token(request.headers.get("Authorization", "")))
+        if error:
+            return _json_error(error, 401)
+
+        plot = get_plot_by_id(db, plot_id)
+        if not plot:
+            return _json_error("Plot not found", 404)
+
+        farm = get_farm_by_id(db, plot.farm_id)
+        if not farm or farm.user_id != user.id:
+            return _json_error("Plot not found", 404)
+
+        delete_plot(db, plot)
+        return jsonify({"message": "Plot deleted"})
+    finally:
+        db.close()
+
+
+@app.get("/admin/users")
+def list_users():
+    db = SessionLocal()
+    try:
+        user, error = require_roles(db, get_bearer_token(request.headers.get("Authorization", "")), {"admin"})
+        if error:
+            return _json_error(error, 403 if "permissions" in error.lower() else 401)
+
+        users = db.query(User).all()
+        return jsonify(
+            {
+                "count": len(users),
+                "users": [{"username": u.username, "role": u.role, "name": u.name} for u in users],
+            }
+        )
+    finally:
+        db.close()
+
+
+@app.patch("/admin/users/<string:username>/role")
+def update_user_role(username: str):
+    payload = request.get_json(silent=True) or {}
+    role = str(payload.get("role", "")).strip().lower()
+    if role not in {"farmer", "admin"}:
+        return _json_error("Role must be farmer or admin", 400)
+
+    db = SessionLocal()
+    try:
+        _, error = require_roles(db, get_bearer_token(request.headers.get("Authorization", "")), {"admin"})
+        if error:
+            return _json_error(error, 403 if "permissions" in error.lower() else 401)
+
+        user = get_user_by_username(db, username)
+        if not user:
+            return _json_error("User not found", 404)
+
+        user.role = role
+        db.commit()
+        return jsonify({"message": f"Updated {username} role to {role}"})
+    finally:
+        db.close()
+
+
+@app.get("/locations/search")
+def locations_search():
+    query = str(request.args.get("q", "")).strip()
+    if len(query) < 2:
+        return jsonify({"query": query, "results": []})
+
+    try:
+        return jsonify({"query": query, "results": search_locations(query)})
+    except Exception as exc:
+        return _json_error(f"Location search failed: {exc}", 500)
+
+
+@app.get("/locations/presets")
+def location_presets():
+    return jsonify({"states": INDIA_LOCATION_PRESETS})
+
+
+@app.get("/farms")
+def farms_list():
+    db = SessionLocal()
+    try:
+        user, error = get_current_user(db, get_bearer_token(request.headers.get("Authorization", "")))
+        if error:
+            return _json_error(error, 401)
+
+        farms = list_farms_for_user(db, user.id)
+        return jsonify({"count": len(farms), "farms": [_serialize_farm(f) for f in farms]})
+    finally:
+        db.close()
+
+
+@app.post("/farms")
+def farms_create():
+    payload = request.get_json(silent=True) or {}
+    name = str(payload.get("name", "")).strip()
+    crop_type = str(payload.get("crop_type", "Mixed")).strip() or "Mixed"
+    try:
+        farm_size = float(payload.get("farm_size_acres", 1.0))
+    except (TypeError, ValueError):
+        return _json_error("farm_size_acres must be a number", 400)
+
+    lat, lon = _validate_lat_lon(payload)
+    if lat is None:
+        return _json_error("Invalid latitude/longitude", 400)
+
+    if len(name) < 2:
+        return _json_error("Farm name is required", 400)
+
+    db = SessionLocal()
+    try:
+        user, error = get_current_user(db, get_bearer_token(request.headers.get("Authorization", "")))
+        if error:
+            return _json_error(error, 401)
+
+        farm = create_farm(
+            db,
+            user_id=user.id,
+            name=name,
+            crop_type=crop_type,
+            farm_size_acres=max(farm_size, 0.1),
+            lat=lat,
+            lon=lon,
+        )
+        return jsonify({"message": "Farm created", "farm": _serialize_farm(farm)})
+    finally:
+        db.close()
+
+
+@app.put("/farms/<int:farm_id>")
+def farms_update(farm_id: int):
+    payload = request.get_json(silent=True) or {}
+
+    # Keep existing lat/lon schema and accept latitude/longitude aliases for compatibility.
+    lat_candidate = payload.get("lat", payload.get("latitude"))
+    lon_candidate = payload.get("lon", payload.get("longitude"))
+    lat, lon = _validate_lat_lon({"lat": lat_candidate, "lon": lon_candidate})
+    if lat is None:
+        return _json_error("Invalid latitude/longitude", 400)
+
+    db = SessionLocal()
+    try:
+        user, error = get_current_user(db, get_bearer_token(request.headers.get("Authorization", "")))
+        if error:
+            return _json_error(error, 401)
+
+        farm = get_farm_by_id(db, farm_id)
+        if not farm or farm.user_id != user.id:
+            return _json_error("Farm not found", 404)
+
+        if "name" in payload:
+            name = str(payload.get("name", "")).strip()
+            if len(name) >= 2:
+                farm.name = name
+
+        if "crop_type" in payload:
+            crop_type = str(payload.get("crop_type", "")).strip()
+            if crop_type:
+                farm.crop_type = crop_type
+
+        if "farm_size_acres" in payload or "size" in payload:
+            raw_size = payload.get("farm_size_acres", payload.get("size"))
+            try:
+                farm.farm_size_acres = max(float(raw_size), 0.1)
+            except (TypeError, ValueError):
+                return _json_error("farm_size_acres must be a number", 400)
+
+        farm.lat = lat
+        farm.lon = lon
+
+        db.commit()
+        db.refresh(farm)
+        return jsonify({"message": "Farm updated", "farm": _serialize_farm(farm)})
+    finally:
+        db.close()
+
+
+@app.delete("/farms/<int:farm_id>")
+def farms_delete(farm_id: int):
+    db = SessionLocal()
+    try:
+        user, error = get_current_user(db, get_bearer_token(request.headers.get("Authorization", "")))
+        if error:
+            return _json_error(error, 401)
+
+        farm = get_farm_by_id(db, farm_id)
+        if not farm or farm.user_id != user.id:
+            return _json_error("Farm not found", 404)
+
+        delete_farm(db, farm)
+        return jsonify({"message": "Farm deleted"})
+    finally:
+        db.close()
+
+
+@app.get("/farms/<int:farm_id>/history")
+def farm_history(farm_id: int):
+    limit = int(request.args.get("limit", 60))
+    if limit < 1:
+        limit = 1
+    if limit > 365:
+        limit = 365
+
+    db = SessionLocal()
+    try:
+        user, error = get_current_user(db, get_bearer_token(request.headers.get("Authorization", "")))
+        if error:
+            return _json_error(error, 401)
+
+        farm = get_farm_by_id(db, farm_id)
+        if not farm or farm.user_id != user.id:
+            return _json_error("Farm not found", 404)
+
+        rows = list_history_for_farm(db, farm_id=farm_id, limit=limit)
+        rows.reverse()
+        return jsonify({
+            "farm": _serialize_farm(farm),
+            "count": len(rows),
+            "history": [_serialize_history_row(row) for row in rows],
+        })
+    finally:
+        db.close()
+
+
+@app.post("/farms/compare")
+def farm_compare():
+    payload = request.get_json(silent=True) or {}
+    farm_ids = payload.get("farm_ids", [])
+    if not isinstance(farm_ids, list) or not farm_ids:
+        return _json_error("farm_ids list is required", 400)
+
+    limit = int(payload.get("limit", 30))
+    if limit < 1:
+        limit = 1
+    if limit > 120:
+        limit = 120
+
+    db = SessionLocal()
+    try:
+        user, error = get_current_user(db, get_bearer_token(request.headers.get("Authorization", "")))
+        if error:
+            return _json_error(error, 401)
+
+        series: list[dict[str, Any]] = []
+        for raw_farm_id in farm_ids:
+            try:
+                farm_id = int(raw_farm_id)
+            except (TypeError, ValueError):
+                continue
+
+            farm = get_farm_by_id(db, farm_id)
+            if not farm or farm.user_id != user.id:
+                continue
+
+            rows = list_history_for_farm(db, farm_id=farm_id, limit=limit)
+            rows.reverse()
+            series.append({
+                "farm": _serialize_farm(farm),
+                "history": [_serialize_history_row(row) for row in rows],
+            })
+
+        return jsonify({"count": len(series), "series": series})
+    finally:
+        db.close()
+
+
+@app.get("/farms/<int:farm_id>/settings")
+def farm_settings_get(farm_id: int):
+    db = SessionLocal()
+    try:
+        user, error = get_current_user(db, get_bearer_token(request.headers.get("Authorization", "")))
+        if error:
+            return _json_error(error, 401)
+
+        farm = get_farm_by_id(db, farm_id)
+        if not farm or farm.user_id != user.id:
+            return _json_error("Farm not found", 404)
+
+        rule = get_or_create_alert_rule(db, farm_id)
+        channel = get_or_create_notification_channel(db, farm_id)
+
+        return jsonify({
+            "farm": _serialize_farm(farm),
+            "rule": _serialize_rule(rule),
+            "channels": _serialize_channel(channel),
+        })
+    finally:
+        db.close()
+
+
+@app.put("/farms/<int:farm_id>/settings")
+def farm_settings_update(farm_id: int):
+    payload = request.get_json(silent=True) or {}
+    rule_data = payload.get("rule", {}) or {}
+    channels_data = payload.get("channels", {}) or {}
+
+    db = SessionLocal()
+    try:
+        user, error = get_current_user(db, get_bearer_token(request.headers.get("Authorization", "")))
+        if error:
+            return _json_error(error, 401)
+
+        farm = get_farm_by_id(db, farm_id)
+        if not farm or farm.user_id != user.id:
+            return _json_error("Farm not found", 404)
+
+        rule = get_or_create_alert_rule(db, farm_id)
+        channel = get_or_create_notification_channel(db, farm_id)
+
+        if "max_temp_threshold" in rule_data:
+            rule.max_temp_threshold = float(rule_data["max_temp_threshold"])
+        if "min_ndvi_threshold" in rule_data:
+            rule.min_ndvi_threshold = float(rule_data["min_ndvi_threshold"])
+        if "min_soil_moisture_threshold" in rule_data:
+            rule.min_soil_moisture_threshold = float(rule_data["min_soil_moisture_threshold"])
+        if "max_wind_threshold" in rule_data:
+            rule.max_wind_threshold = float(rule_data["max_wind_threshold"])
+        if "max_precip_threshold" in rule_data:
+            rule.max_precip_threshold = float(rule_data["max_precip_threshold"])
+        if "is_enabled" in rule_data:
+            rule.is_enabled = bool(rule_data["is_enabled"])
+
+        if "whatsapp_enabled" in channels_data:
+            channel.whatsapp_enabled = bool(channels_data["whatsapp_enabled"])
+        if "sms_enabled" in channels_data:
+            channel.sms_enabled = bool(channels_data["sms_enabled"])
+        if "email_enabled" in channels_data:
+            channel.email_enabled = bool(channels_data["email_enabled"])
+        if "whatsapp_number" in channels_data:
+            channel.whatsapp_number = str(channels_data["whatsapp_number"] or "").strip()
+        if "sms_number" in channels_data:
+            channel.sms_number = str(channels_data["sms_number"] or "").strip()
+        if "email_address" in channels_data:
+            channel.email_address = str(channels_data["email_address"] or "").strip()
+
+        db.commit()
+        db.refresh(rule)
+        db.refresh(channel)
+
+        return jsonify({
+            "message": "Farm settings updated",
+            "rule": _serialize_rule(rule),
+            "channels": _serialize_channel(channel),
+        })
+    except (TypeError, ValueError):
+        db.rollback()
+        return _json_error("Invalid settings payload", 400)
+    finally:
+        db.close()
+
+
+@app.get("/farms/<int:farm_id>/delivery-logs")
+def farm_delivery_logs(farm_id: int):
+    limit = int(request.args.get("limit", 50))
+    if limit < 1:
+        limit = 1
+    if limit > 200:
+        limit = 200
+
+    db = SessionLocal()
+    try:
+        user, error = get_current_user(db, get_bearer_token(request.headers.get("Authorization", "")))
+        if error:
+            return _json_error(error, 401)
+
+        farm = get_farm_by_id(db, farm_id)
+        if not farm or farm.user_id != user.id:
+            return _json_error("Farm not found", 404)
+
+        rows = list_notification_delivery_logs(db, farm_id=farm_id, limit=limit)
+        return jsonify(
+            {
+                "farm": _serialize_farm(farm),
+                "count": len(rows),
+                "logs": [
+                    {
+                        "id": row.id,
+                        "channel": row.channel,
+                        "status": row.status,
+                        "detail": row.detail,
+                        "created_at": row.created_at.isoformat(),
+                    }
+                    for row in rows
+                ],
+            }
+        )
+    finally:
+        db.close()
+
+
+@app.get("/")
+def frontend_root():
+    return redirect("/login")
+
+
+@app.get("/login")
+def frontend_login():
+    return render_template("login.html", page="login")
+
+
+@app.get("/app/<string:page_name>")
+def frontend_app_page(page_name: str):
+    allowed_pages = {"dashboard", "forecast", "map", "alerts", "insights", "admin"}
+    if page_name not in allowed_pages:
+        return _json_error("Page not found", 404)
+
+    return render_template(f"app_{page_name}.html", page=page_name)
+
+
+@app.get("/<path:full_path>")
+def frontend_routes(full_path: str):
+    reserved_prefixes = ("auth/", "admin/", "weather", "satellite", "forecast", "health", "locations/")
+    if full_path.startswith(reserved_prefixes):
+        return _json_error("Route not found", 404)
+    return redirect("/login")
+
+
+if __name__ == "__main__":
+    create_db_and_tables()
+    app.run(host="127.0.0.1", port=8000, debug=True)

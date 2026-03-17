@@ -1,0 +1,22 @@
+{% extends "app_base.html" %}
+{% block page_content %}
+<section id="admin" class="tab active">
+  <article class="card">
+    <h3>Admin User Management</h3>
+    <button class="btn btn-secondary" id="loadUsersBtn">Load Users</button>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Username</th>
+            <th>Name</th>
+            <th>Role</th>
+            <th>Change Role</th>
+          </tr>
+        </thead>
+        <tbody id="usersBody"></tbody>
+      </table>
+    </div>
+  </article>
+</section>
+{% endblock %}

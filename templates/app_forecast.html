@@ -1,0 +1,39 @@
+{% extends "app_base.html" %}
+{% block page_content %}
+<section id="forecast" class="tab active">
+  <article class="card">
+    <h2 id="forecastSimpleHeading">Weather for today and the next few hours</h2>
+    <p id="forecastCardsHint" class="muted">Simple weather view for quick farm decisions.</p>
+    <div id="forecastCardContainer" class="forecast-container" aria-live="polite"></div>
+  </article>
+
+  <article class="card">
+    <h3 id="forecastChartTitle">Forecast Trend</h3>
+    <div class="chart-scroll-wrap chart-container">
+      <canvas id="forecastQuickChart"></canvas>
+    </div>
+  </article>
+
+  <article class="card">
+    <h3 id="forecastTimelineTitle">Hourly Forecast</h3>
+    <div id="forecastTimelineContainer" class="forecast-timeline-container"></div>
+  </article>
+
+  <article class="card">
+    <h3 id="forecastTableTitle">7-Day Forecast Table</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th id="forecastHeaderTime">Date/Time</th>
+            <th id="forecastHeaderTemp">Pred Temp</th>
+            <th id="forecastHeaderHumidity">Humidity</th>
+            <th id="forecastHeaderRain">Rain Prob</th>
+          </tr>
+        </thead>
+        <tbody id="forecastBody"></tbody>
+      </table>
+    </div>
+  </article>
+</section>
+{% endblock %}

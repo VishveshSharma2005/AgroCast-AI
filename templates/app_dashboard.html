@@ -1,0 +1,65 @@
+{% extends "app_base.html" %}
+{% block page_content %}
+<section id="dashboard" class="tab active">
+  <article class="card quick-guide">
+    <h3 id="howToUseTitle">How to Use AgroCast</h3>
+    <ol class="guide-list">
+      <li id="guideStep1">1️⃣ Add your farm</li>
+      <li id="guideStep2">2️⃣ Use GPS or drop pin on map</li>
+      <li id="guideStep3">3️⃣ Check weather for your farm</li>
+      <li id="guideStep4">4️⃣ Monitor crop health from satellite</li>
+    </ol>
+    <div class="guide-actions">
+      <button id="hearInstructionsBtn" type="button" class="btn btn-secondary">🔊 Hear Instructions</button>
+      <p id="hearInstructionsHint" class="muted mini-hint">Listen to simple steps</p>
+    </div>
+  </article>
+
+  <article class="card">
+    <h3 id="statusTitle">🌱 Crop & Weather Status</h3>
+    <div class="status-badges">
+      <span id="cropHealthBadge" class="status-badge good">🟢 Crop Health: Healthy</span>
+      <span id="weatherRiskBadge" class="status-badge moderate">🟡 Weather Risk: Moderate</span>
+    </div>
+  </article>
+
+  <div class="grid two-col">
+    <article class="card">
+      <h3 id="tempOutlookTitle">🌡️ Today's Farm Weather</h3>
+      <div id="tempFarmerSummary" class="farmer-summary-card good">
+        <h4>🌡️ Today’s Farm Condition</h4>
+        <p>Data is not available right now</p>
+      </div>
+      <div class="chart-scroll-wrap chart-container">
+        <canvas id="tempChart"></canvas>
+      </div>
+      <p class="muted chart-help">Orange line shows expected temperature trend for next 3 days.</p>
+      <p class="chart-summary" id="tempSummary">Loading temperature summary...</p>
+    </article>
+    <article class="card">
+      <h3 id="humidityRainTitle">🌧 Rain & Air Moisture</h3>
+      <div id="humidityFarmerSummary" class="farmer-summary-card moderate">
+        <h4>🌧 Rain & Humidity Summary</h4>
+        <p>Data is not available right now</p>
+      </div>
+      <div class="chart-scroll-wrap chart-container">
+        <canvas id="humidityChart"></canvas>
+      </div>
+      <p class="muted chart-help">Green line is humidity, blue bars are chance of rain. Higher blue bars mean more rain risk.</p>
+      <p class="chart-summary" id="humiditySummary">Loading humidity/rain summary...</p>
+    </article>
+  </div>
+
+  <article class="card">
+    <h3 id="hyperlocalTitle">⏱ Next 2 Days Weather</h3>
+    <div id="hyperlocalFarmerSummary" class="farmer-summary-card good">
+      <h4>🌱 Farm Advice</h4>
+      <p>Data is not available right now</p>
+    </div>
+    <div class="chart-scroll-wrap chart-container">
+      <canvas id="hyperLocalChart"></canvas>
+    </div>
+    <p class="muted chart-help">Line shows temperature and bars show rain probability for the next 48 hours.</p>
+  </article>
+</section>
+{% endblock %}

@@ -1,0 +1,85 @@
+{% extends "app_base.html" %}
+{% block page_content %}
+<section id="insights" class="tab active">
+  <article class="card">
+    <h3 id="insightsSimpleTitle">Simple Farm Insights</h3>
+    <p id="insightsSimpleHint" class="muted">Easy explanation of the charts for quick decisions.</p>
+  </article>
+
+  <div class="grid two-col">
+    <article class="card">
+      <h3 id="historyChartTitle">Farm History Trend</h3>
+      <div id="historyFarmerSummary" class="insight-summary-card moderate"></div>
+      <canvas id="historyChart"></canvas>
+    </article>
+    <article class="card">
+      <h3 id="comparisonChartTitle">Farm Comparison (Temperature)</h3>
+      <div id="comparisonFarmerSummary" class="insight-summary-card moderate"></div>
+      <canvas id="comparisonChart"></canvas>
+    </article>
+  </div>
+
+  <article class="card">
+    <h3 id="settingsTitle">Alert Rules & Channels</h3>
+    <p class="muted" id="settingsHelpText">Set simple limits for your farm. If crossed, alerts can be sent to WhatsApp, SMS, or email.</p>
+    <form id="settingsForm" class="settings-form">
+      <div class="grid settings-grid">
+        <label>Max Temp Threshold (C)
+          <input id="ruleMaxTemp" type="number" step="0.1" />
+        </label>
+        <label>Min NDVI Threshold
+          <input id="ruleMinNdvi" type="number" step="0.01" min="0" max="1" />
+        </label>
+        <label>Min Soil Moisture Threshold
+          <input id="ruleMinSoil" type="number" step="0.01" min="0" max="1" />
+        </label>
+        <label>Max Wind Threshold (km/h)
+          <input id="ruleMaxWind" type="number" step="0.1" />
+        </label>
+        <label>Max Rain Threshold (%)
+          <input id="ruleMaxRain" type="number" step="0.1" />
+        </label>
+        <label class="inline-check">
+          <input id="ruleEnabled" type="checkbox" />
+          Enable custom rules
+        </label>
+      </div>
+
+      <div class="grid settings-grid">
+        <label class="inline-check"><input id="channelWhatsappEnabled" type="checkbox" /> WhatsApp</label>
+        <label>WhatsApp Number
+          <input id="channelWhatsappNumber" type="text" placeholder="+91..." />
+        </label>
+        <label class="inline-check"><input id="channelSmsEnabled" type="checkbox" /> SMS</label>
+        <label>SMS Number
+          <input id="channelSmsNumber" type="text" placeholder="+91..." />
+        </label>
+        <label class="inline-check"><input id="channelEmailEnabled" type="checkbox" /> Email</label>
+        <label>Email Address
+          <input id="channelEmailAddress" type="email" placeholder="name@example.com" />
+        </label>
+      </div>
+
+      <button class="btn btn-primary" id="saveSettingsBtn" type="submit">Save Settings</button>
+      <p id="settingsMsg" class="status-msg"></p>
+    </form>
+  </article>
+
+  <article class="card">
+    <h3>Delivery Logs</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Time</th>
+            <th>Channel</th>
+            <th>Status</th>
+            <th>Detail</th>
+          </tr>
+        </thead>
+        <tbody id="deliveryLogsBody"></tbody>
+      </table>
+    </div>
+  </article>
+</section>
+{% endblock %}

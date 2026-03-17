@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AgroCast AI</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Sora:wght@300;400;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
+  <link rel="stylesheet" href="/assets/styles.css?v=20260317h" />
+</head>
+<body>
+  <div class="top-shell">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-badge">AC</span>
+        <div>
+          <h1>AgroCast AI</h1>
+          <p id="brandTagline">Farmer Intelligence Hub</p>
+        </div>
+      </div>
+
+      <div class="nav-wrap" id="navWrap">
+        <nav class="nav" id="mainNav">
+          <button data-tab="dashboard" class="nav-btn {% if page == 'dashboard' %}active{% endif %}" id="tabDashboard">📊 Farm Dashboard</button>
+          <button data-tab="forecast" class="nav-btn {% if page == 'forecast' %}active{% endif %}" id="tabForecast">🌦 Weather for Your Farm</button>
+          <button data-tab="map" class="nav-btn {% if page == 'map' %}active{% endif %}" id="tabMap">🗺 Farm Map</button>
+          <button data-tab="alerts" class="nav-btn {% if page == 'alerts' %}active{% endif %}" id="tabAlerts">⚠ Crop Alerts</button>
+          <button data-tab="insights" class="nav-btn {% if page == 'insights' %}active{% endif %}" id="tabInsights">📈 Farm Insights</button>
+          <button data-tab="admin" class="nav-btn {% if page == 'admin' %}active{% endif %}" id="adminTabBtn" {% if page != 'admin' %}hidden{% endif %}>Admin</button>
+        </nav>
+      </div>
+
+      <div class="topbar-actions">
+        <button class="nav-toggle" id="navToggleBtn" type="button" aria-label="Toggle navigation" aria-expanded="false">Menu</button>
+        <div class="lang-toggle-wrap">
+          <button class="mini-btn" id="langEnBtn" type="button">English</button>
+          <button class="mini-btn" id="langHiBtn" type="button">हिंदी</button>
+        </div>
+        <div class="profile-card" id="profileCard">
+          <p class="muted">Not logged in</p>
+        </div>
+        <button class="btn btn-ghost" id="logoutBtn">Logout</button>
+      </div>
+    </header>
+
+    <main class="main main-app">
+      <section class="auth-wrap" id="authView" hidden></section>
+      <section class="app-view" id="appView">
+        {% if page == 'dashboard' %}
+        <header class="hero">
+          <div>
+            <h2 id="heroTitle">📊 Farm Dashboard</h2>
+            <p id="heroSubtitle">Live intelligence for irrigation, heat stress, disease prevention, and planning.</p>
+            <p class="last-updated" id="lastUpdatedText">Last updated: --</p>
+          </div>
+          <div class="hero-controls">
+            <div class="location-search">
+              <input id="locationSearchInput" type="text" placeholder="Search city, district, village" />
+              <button class="btn btn-secondary" id="locationSearchBtn" type="button">Find</button>
+            </div>
+            <div class="preset-row">
+              <select id="statePresetSelect">
+                <option value="">Select State</option>
+              </select>
+              <select id="districtPresetSelect" disabled>
+                <option value="">Select District/City</option>
+              </select>
+              <button class="btn btn-secondary" id="applyPresetBtn" type="button">Apply</button>
+            </div>
+            <div id="locationResults" class="location-results"></div>
+            <form id="locationForm" class="location-form">
+              <input id="latInput" type="number" step="0.000001" min="-90" max="90" placeholder="Farm GPS Location (Latitude)" required />
+              <input id="lonInput" type="number" step="0.000001" min="-180" max="180" placeholder="Farm GPS Location (Longitude)" required />
+              <button class="btn btn-primary" id="checkWeatherBtn" type="submit">🌦 Check Weather</button>
+            </form>
+            <div class="gps-row">
+              <button class="btn btn-secondary" id="gpsBtn" type="button">📍 Use My Current Location</button>
+              <span id="gpsHint" class="mini-hint">(Use my current location)</span>
+              <span id="gpsStatus" class="muted"></span>
+            </div>
+            <p id="actionStatus" class="action-status" aria-live="polite"></p>
+          </div>
+        </header>
+
+        <section class="grid metrics" id="metricsGrid">
+          <article class="card metric">
+            <h3 id="metricTempTitle">Temperature</h3>
+            <p id="metricTemp">--</p>
+            <p id="metricTempHint" class="metric-note">🌡 Data is not available right now</p>
+          </article>
+          <article class="card metric">
+            <h3 id="metricSoilTitle">Soil Moisture</h3>
+            <p id="metricSoil">--</p>
+            <p id="metricSoilHint" class="metric-note">💧 Data is not available right now</p>
+          </article>
+          <article class="card metric">
+            <h3 id="metricNdviTitle">NDVI</h3>
+            <p id="metricNdvi">--</p>
+            <p id="metricNdviHint" class="metric-note">🌱 Data is not available right now</p>
+          </article>
+          <article class="card metric">
+            <h3 id="metricWindTitle">Wind Speed</h3>
+            <p id="metricWind">--</p>
+            <p id="metricWindHint" class="metric-note">🌬 Data is not available right now</p>
+          </article>
+        </section>
+        {% endif %}
+
+        {% block page_content %}{% endblock %}
+
+        <section class="farm-toolbar sidebar-block">
+          <h3 id="farmsTitle">🚜 My Farms</h3>
+          <p id="farmsHint" class="mini-hint">(My farms)</p>
+          <div class="farm-picker-row">
+            <label for="farmSelectDropdown" class="muted" id="farmSelectionLabel">Farm Selection</label>
+            <select id="farmSelectDropdown">
+              <option value="">No farms available</option>
+            </select>
+          </div>
+          <div class="farm-toolbar-grid">
+            <div>
+              <div id="farmsList" class="farms-list"></div>
+            </div>
+            <form id="addFarmForm" class="farm-form">
+              <input id="farmNameInput" type="text" placeholder="Farm Name" required />
+              <input id="farmCropInput" type="text" placeholder="Crop Type" />
+              <input id="farmSizeInput" type="number" min="0.1" step="0.1" placeholder="Acres" />
+              <button class="btn btn-secondary" id="addFarmBtn" type="submit">➕ Add Farm</button>
+              <span id="addFarmHint" class="mini-hint">(Add farm)</span>
+            </form>
+          </div>
+        </section>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <p>AgroCast AI • Climate-aware farming support for field decisions.</p>
+    </footer>
+  </div>
+
+  <nav class="mobile-bottom-nav" id="mobileBottomNav" aria-label="Mobile navigation">
+    <button type="button" class="mobile-nav-btn" data-mobile-nav="dashboard" id="mobileNavHome">🏠 Home</button>
+    <button type="button" class="mobile-nav-btn" data-mobile-nav="farms" id="mobileNavFarms">🚜 Farms</button>
+    <button type="button" class="mobile-nav-btn" data-mobile-nav="map" id="mobileNavMap">🗺 Map</button>
+    <button type="button" class="mobile-nav-btn" data-mobile-nav="forecast" id="mobileNavWeather">🌦 Weather</button>
+  </nav>
+
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.2/dist/chart.umd.min.js"></script>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+  <script src="/assets/app.js?v=20260317h"></script>
+</body>
+</html>

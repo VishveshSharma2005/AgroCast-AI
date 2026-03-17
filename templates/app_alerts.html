@@ -1,0 +1,17 @@
+{% extends "app_base.html" %}
+{% block page_content %}
+<section id="alerts" class="tab active">
+  <article class="card">
+    <h3 id="alertsTitle">Risk Alerts</h3>
+    <p id="alertsHint" class="muted">Easy warnings for quick farm decisions.</p>
+    <div id="alertsList"></div>
+  </article>
+  <article class="card">
+    <h3 id="adviceTitle">Farmer Advice</h3>
+    <p id="adviceHint" class="muted">Read and follow these steps one by one.</p>
+    <div id="adviceBox" class="advice-box"></div>
+    <h4 id="adviceStepsTitle" class="advice-steps-title">Step-by-Step Action Plan</h4>
+    <div id="adviceSteps" class="advice-steps"></div>
+  </article>
+</section>
+{% endblock %}

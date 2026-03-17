@@ -1,0 +1,17 @@
+{% extends "app_base.html" %}
+{% block page_content %}
+<section id="map" class="tab active">
+  <article class="card">
+    <h3 id="mapTitle">🗺 Farm Map</h3>
+    <button id="mapLocateBtn" type="button" class="btn btn-secondary map-locate-btn">📍 Use My Location</button>
+    <p id="mapGuideBubble" class="map-guide-bubble">Tap anywhere on map to add your farm.</p>
+    <div class="map-toolbar">
+      <button id="toggleDropPinBtn" type="button" class="btn btn-secondary">Enable Drop Pin</button>
+      <span id="dropPinHint" class="muted">Select a farm, then enable drop pin to save plots.</span>
+    </div>
+    <div id="farmMap"></div>
+    <p class="muted" id="ndviLegendText">NDVI heat rings: red = low crop health, yellow = moderate, green = healthy.</p>
+    <div id="plotList" class="plots-list"></div>
+  </article>
+</section>
+{% endblock %}
