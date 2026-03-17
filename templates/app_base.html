@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Sora:wght@300;400;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
-  <link rel="stylesheet" href="/assets/styles.css?v=20260317t" />
+  <link rel="stylesheet" href="/assets/styles.css?v=20260317v" />
 </head>
 <body>
   <div class="top-shell">
@@ -27,6 +27,7 @@
           <button data-tab="forecast" class="nav-btn {% if page == 'forecast' %}active{% endif %}" id="tabForecast">🌦 Weather for Your Farm</button>
           <button data-tab="map" class="nav-btn {% if page == 'map' %}active{% endif %}" id="tabMap">🗺 Farm Map</button>
           <button data-tab="alerts" class="nav-btn {% if page == 'alerts' %}active{% endif %}" id="tabAlerts">⚠ Crop Alerts</button>
+          <button data-tab="assistant" class="nav-btn {% if page == 'assistant' %}active{% endif %}" id="tabAssistant">💬 Chatbot</button>
           <button data-tab="insights" class="nav-btn {% if page == 'insights' %}active{% endif %}" id="tabInsights">📈 Farm Insights</button>
           <button data-tab="admin" class="nav-btn {% if page == 'admin' %}active{% endif %}" id="adminTabBtn" {% if page != 'admin' %}hidden{% endif %}>Admin</button>
         </nav>
@@ -165,6 +166,6 @@
 
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.2/dist/chart.umd.min.js"></script>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
-  <script src="/assets/app.js?v=20260317t"></script>
+  <script src="/assets/app.js?v=20260317u"></script>
 </body>
 </html>

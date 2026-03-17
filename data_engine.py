@@ -1,6 +1,7 @@
 import requests
 import pandas as pd
 import logging
+import os
 from datetime import datetime, timedelta
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
@@ -11,6 +12,7 @@ from data_sources.hyperlocal_weather import get_openweathermap_data, get_tomorro
 
 logger = logging.getLogger(__name__)
 _GEE_WARNING_SHOWN = False
+_HYPERLOCAL_WARNING_SHOWN: dict[str, bool] = {}
 
 
 # ==============================
@@ -115,13 +117,31 @@ def get_hyperlocal_weather(lat: float, lon: float) -> list[dict]:
         ("openweathermap", get_openweathermap_data),
     ]
 
+    provider_required_env = {
+        "tomorrow.io": "TOMORROW_IO_API_KEY",
+        "openweathermap": "OPENWEATHERMAP_API_KEY",
+    }
+
     for provider_name, provider_fn in providers:
+        required_env = provider_required_env.get(provider_name)
+        if required_env and not os.getenv(required_env, "").strip():
+            if not _HYPERLOCAL_WARNING_SHOWN.get(provider_name):
+                logger.info(
+                    "Hyperlocal provider %s skipped: set %s to enable.",
+                    provider_name,
+                    required_env,
+                )
+                _HYPERLOCAL_WARNING_SHOWN[provider_name] = True
+            continue
+
         try:
             rows = provider_fn(lat, lon)
             if rows:
                 return rows[:48]
         except Exception as exc:
-            logger.warning("Hyperlocal provider %s unavailable: %s", provider_name, exc)
+            if not _HYPERLOCAL_WARNING_SHOWN.get(provider_name):
+                logger.warning("Hyperlocal provider %s unavailable: %s", provider_name, exc)
+                _HYPERLOCAL_WARNING_SHOWN[provider_name] = True
 
     # Final fallback to existing Open-Meteo pipeline with field normalization.
     weather_df = get_weather_data(lat, lon)
@@ -191,7 +211,11 @@ def get_satellite_indices(lat: float, lon: float) -> dict:
 
     except Exception as e:
         if not _GEE_WARNING_SHOWN:
-            logger.warning("GEE satellite pipeline unavailable: %s", e)
+            message = str(e)
+            if "GEE is disabled" in message:
+                logger.info("GEE satellite pipeline disabled: %s", message)
+            else:
+                logger.warning("GEE satellite pipeline unavailable: %s", message)
             _GEE_WARNING_SHOWN = True
         try:
             # Open-Meteo soil moisture fallback (hourly reanalysis) if available.

@@ -1,0 +1,25 @@
+{% extends "app_base.html" %}
+{% block page_content %}
+<section id="assistant" class="tab active">
+  <article class="card chat-hero-card">
+    <h2 id="assistantTitle">AgroCast Assistant</h2>
+    <p id="assistantSubtitle" class="muted">Ask your farming question by voice. You will get a short text answer and optional spoken playback.</p>
+  </article>
+
+  <article class="card chat-card">
+    <div id="chat-messages" class="chat-messages" aria-live="polite">
+      <div class="chat-message chat-message-assistant">Namaste! Hold the mic button and ask your farming question.</div>
+    </div>
+
+    <div class="chat-controls">
+      <button id="mic-btn-chat" class="btn btn-primary" type="button">Hold to Talk</button>
+      <p id="mic-status-chat" class="muted" hidden>Listening...</p>
+    </div>
+
+    <form id="chat-text-form" class="chat-text-form">
+      <input id="chat-input" type="text" placeholder="Type your question (optional fallback)" maxlength="500" />
+      <button id="chat-send-btn" class="btn btn-secondary" type="submit">Send</button>
+    </form>
+  </article>
+</section>
+{% endblock %}

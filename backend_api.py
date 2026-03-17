@@ -1,9 +1,30 @@
 from __future__ import annotations
 
+import base64
+import importlib
+import os
+import tempfile
 from pathlib import Path
 from typing import Any
 
 from flask import Flask, jsonify, redirect, render_template, request
+
+try:
+    gTTS = getattr(importlib.import_module("gtts"), "gTTS", None)
+except Exception:  # pragma: no cover - optional dependency
+    gTTS = None
+
+try:
+    google_genai = importlib.import_module("google.genai")
+    GeminiClient = getattr(google_genai, "Client", None)
+except Exception:  # pragma: no cover - optional dependency
+    google_genai = None
+    GeminiClient = None
+
+try:
+    OpenAI = getattr(importlib.import_module("openai"), "OpenAI", None)
+except Exception:  # pragma: no cover - optional dependency
+    OpenAI = None
 
 from backend_database import (
     Farm,
@@ -53,6 +74,10 @@ app = Flask(
 )
 app.config["JSON_SORT_KEYS"] = False
 
+openai_client = OpenAI(api_key=os.getenv("OPENAI_API_KEY")) if OpenAI is not None else None
+gemini_api_key = os.getenv("GEMINI_API_KEY")
+gemini_client = GeminiClient(api_key=gemini_api_key) if GeminiClient is not None and gemini_api_key else None
+
 
 def _json_error(detail: str, status_code: int):
     return jsonify({"detail": detail}), status_code
@@ -68,6 +93,108 @@ def _validate_lat_lon(payload: dict[str, Any]) -> tuple[float, float] | tuple[No
     if lat < -90 or lat > 90 or lon < -180 or lon > 180:
         return None, None
     return lat, lon
+
+
+def _chatbot_dependencies_error() -> str | None:
+    if openai_client is None:
+        return "Whisper dependency is not configured. Install openai and set OPENAI_API_KEY."
+    if not os.getenv("OPENAI_API_KEY"):
+        return "Missing OPENAI_API_KEY environment variable."
+    if gemini_client is None:
+        return "Gemini dependency is not configured. Install google-genai and set GEMINI_API_KEY."
+    if not os.getenv("GEMINI_API_KEY"):
+        return "Missing GEMINI_API_KEY environment variable."
+    if gTTS is None:
+        return "Text-to-speech dependency is not configured. Install gTTS."
+    return None
+
+
+def _chatbot_voice_dependencies_error() -> str | None:
+    if openai_client is None:
+        return "Whisper dependency is not configured. Install openai and set OPENAI_API_KEY."
+    if not os.getenv("OPENAI_API_KEY"):
+        return "Missing OPENAI_API_KEY environment variable."
+    return None
+
+
+def _is_quota_error(exc: Exception) -> bool:
+    text = str(exc).lower()
+    markers = [
+        "insufficient_quota",
+        "resource_exhausted",
+        "quota exceeded",
+        "exceeded your current quota",
+        "error code: 429",
+        "status': 'resource_exhausted'",
+    ]
+    return any(marker in text for marker in markers)
+
+
+def _fallback_chatbot_answer(user_text: str) -> str:
+    q = str(user_text or "").strip().lower()
+    if not q:
+        return "For healthy crops, keep soil moisture balanced, control weeds early, and monitor pests every 2 to 3 days."
+
+    if any(word in q for word in ["crop", "farm", "farming", "how to farm", "cultivation"]):
+        return "Start with the right seed and soil test, then keep timely irrigation and weed control. Monitor pests weekly and apply fertilizer in split doses, not all at once."
+    if any(word in q for word in ["water", "irrigation", "dry", "soil moisture"]):
+        return "Irrigate in early morning or evening to reduce water loss. Keep soil covered with mulch and avoid overwatering to prevent root disease."
+    if any(word in q for word in ["fertilizer", "manure", "nutrient", "npk"]):
+        return "Use soil-test based fertilizer and apply in split doses during crop stages. Add compost or organic manure to improve long-term soil health."
+    if any(word in q for word in ["pest", "disease", "fungus", "insect"]):
+        return "Inspect leaves and stems frequently and remove infected parts early. Use recommended pesticide only when needed and spray during low-wind hours."
+    if any(word in q for word in ["rain", "weather", "temperature", "heat"]):
+        return "Check local forecast before spraying or fertilizer application. During high heat, increase irrigation frequency and avoid heavy field work at noon."
+
+    return "Plan weekly farm tasks by checking weather, soil moisture, and crop stage together. Small timely actions in irrigation, nutrition, and pest control prevent bigger losses."
+
+
+def _generate_chatbot_answer_with_fallback(user_text: str) -> tuple[str, str | None]:
+    try:
+        return _generate_chatbot_answer(user_text), None
+    except Exception as exc:
+        if _is_quota_error(exc):
+            fallback = _fallback_chatbot_answer(user_text)
+            return fallback, "AI quota exhausted, using offline guidance response."
+        raise
+
+
+def _generate_chatbot_answer(user_text: str) -> str:
+    if gemini_client is None:
+        raise RuntimeError("Gemini client not available")
+
+    prompt = (
+        "You are AgroCast, a helpful agricultural assistant for Indian farmers. "
+        f'The farmer said: "{user_text}". '
+        "Answer in one or two short, simple sentences. "
+        "Use clear, conversational language and avoid technical jargon."
+    )
+    response = gemini_client.models.generate_content(
+        model="gemini-2.0-flash",
+        contents=prompt,
+    )
+    text = str(getattr(response, "text", "") or "").strip()
+    if not text:
+        return "I can help with weather, crops, and farm alerts. Please ask in simple words."
+    return text
+
+
+def _tts_audio_base64(text: str, lang: str) -> str | None:
+    if gTTS is None:
+        return None
+
+    safe_lang = "hi" if str(lang).lower().startswith("hi") else "en"
+    with tempfile.NamedTemporaryFile(delete=False, suffix=".mp3") as temp_audio:
+        temp_audio_path = temp_audio.name
+
+    try:
+        tts = gTTS(text=text, lang=safe_lang, slow=False)
+        tts.save(temp_audio_path)
+        with open(temp_audio_path, "rb") as audio_file:
+            return base64.b64encode(audio_file.read()).decode("ascii")
+    finally:
+        if os.path.exists(temp_audio_path):
+            os.remove(temp_audio_path)
 
 
 INDIA_LOCATION_PRESETS = {
@@ -175,6 +302,64 @@ def _serialize_channel(channel: FarmNotificationChannel) -> dict[str, Any]:
         "email_address": channel.email_address,
         "updated_at": channel.updated_at.isoformat() if channel.updated_at else None,
     }
+
+
+def _recommended_rule_for_farm(farm: Farm) -> tuple[dict[str, Any], str]:
+    # Baseline defaults tuned for mixed-crop Indian farm conditions.
+    rule = {
+        "max_temp_threshold": 38.0,
+        "min_ndvi_threshold": 0.35,
+        "min_soil_moisture_threshold": 0.20,
+        "max_wind_threshold": 28.0,
+        "max_precip_threshold": 75.0,
+        "is_enabled": True,
+    }
+
+    reasons: list[str] = ["baseline mixed-crop profile"]
+    lat = float(getattr(farm, "lat", 0.0) or 0.0)
+    crop = str(getattr(farm, "crop_type", "") or "").strip().lower()
+
+    # Climate zone adjustments by latitude.
+    if abs(lat) >= 25.0:
+        rule["max_temp_threshold"] = 36.5
+        rule["max_wind_threshold"] = 24.0
+        reasons.append("cooler/wind-sensitive latitude profile")
+    elif abs(lat) <= 15.0:
+        rule["max_temp_threshold"] = 39.5
+        rule["max_precip_threshold"] = 68.0
+        reasons.append("warm-humid latitude profile")
+
+    # Crop-specific overrides.
+    if "rice" in crop or "paddy" in crop:
+        rule["max_temp_threshold"] = min(rule["max_temp_threshold"], 36.0)
+        rule["min_ndvi_threshold"] = 0.40
+        rule["min_soil_moisture_threshold"] = 0.30
+        rule["max_precip_threshold"] = min(rule["max_precip_threshold"], 65.0)
+        reasons.append("rice/paddy moisture-sensitive profile")
+    elif "wheat" in crop:
+        rule["max_temp_threshold"] = min(rule["max_temp_threshold"], 34.5)
+        rule["min_ndvi_threshold"] = 0.33
+        rule["min_soil_moisture_threshold"] = 0.22
+        reasons.append("wheat heat-sensitive profile")
+    elif "cotton" in crop:
+        rule["max_temp_threshold"] = max(rule["max_temp_threshold"], 39.0)
+        rule["min_ndvi_threshold"] = 0.30
+        rule["min_soil_moisture_threshold"] = 0.18
+        rule["max_wind_threshold"] = min(rule["max_wind_threshold"], 26.0)
+        reasons.append("cotton warm-dry profile")
+    elif "sugarcane" in crop:
+        rule["max_temp_threshold"] = min(rule["max_temp_threshold"], 37.0)
+        rule["min_ndvi_threshold"] = 0.38
+        rule["min_soil_moisture_threshold"] = 0.28
+        reasons.append("sugarcane high-water profile")
+    elif "soy" in crop or "soybean" in crop:
+        rule["max_temp_threshold"] = min(rule["max_temp_threshold"], 35.5)
+        rule["min_ndvi_threshold"] = 0.34
+        rule["min_soil_moisture_threshold"] = 0.24
+        reasons.append("soybean moderate profile")
+
+    rationale = ", ".join(reasons)
+    return rule, rationale
 
 
 def _build_custom_alerts(
@@ -346,6 +531,110 @@ def refresh_access_token():
         return jsonify({"access_token": access_token, "token_type": "bearer"})
     finally:
         db.close()
+
+
+@app.post("/api/chatbot-text")
+def chatbot_text():
+    payload = request.get_json(silent=True) or {}
+    user_text = str(payload.get("message", "")).strip()
+    language = str(payload.get("lang", "en")).strip().lower() or "en"
+
+    if len(user_text) < 2:
+        return _json_error("Message is required", 400)
+
+    db = SessionLocal()
+    try:
+        _, error = get_current_user(db, get_bearer_token(request.headers.get("Authorization", "")))
+        if error:
+            return _json_error(error, 401)
+
+        reply_text, warning = _generate_chatbot_answer_with_fallback(user_text)
+        audio_base64 = _tts_audio_base64(reply_text, language)
+        response_payload = {
+            "transcript": user_text,
+            "text": reply_text,
+            "audio_base64": audio_base64,
+            "audio_mime": "audio/mpeg" if audio_base64 else None,
+        }
+        if warning:
+            response_payload["warning"] = warning
+        return jsonify(response_payload)
+    except Exception as exc:
+        if _is_quota_error(exc):
+            fallback = _fallback_chatbot_answer(user_text)
+            fallback_audio = _tts_audio_base64(fallback, language)
+            return jsonify(
+                {
+                    "transcript": user_text,
+                    "text": fallback,
+                    "audio_base64": fallback_audio,
+                    "audio_mime": "audio/mpeg" if fallback_audio else None,
+                    "warning": "AI quota exhausted, using offline guidance response.",
+                }
+            )
+        return _json_error("Chatbot is temporarily unavailable. Please try again shortly.", 503)
+    finally:
+        db.close()
+
+
+@app.post("/api/chatbot-voice")
+def chatbot_voice():
+    if "audio" not in request.files:
+        return _json_error("No audio file provided", 400)
+
+    dep_error = _chatbot_voice_dependencies_error()
+    if dep_error:
+        return _json_error(dep_error, 503)
+
+    language = str(request.form.get("lang", "en")).strip().lower() or "en"
+    audio_file = request.files["audio"]
+
+    with tempfile.NamedTemporaryFile(delete=False, suffix=".webm") as temp_audio:
+        audio_file.save(temp_audio.name)
+        temp_audio_path = temp_audio.name
+
+    db = SessionLocal()
+    try:
+        _, error = get_current_user(db, get_bearer_token(request.headers.get("Authorization", "")))
+        if error:
+            return _json_error(error, 401)
+
+        try:
+            with open(temp_audio_path, "rb") as stream:
+                transcription = openai_client.audio.transcriptions.create(
+                    model="whisper-1",
+                    file=stream,
+                    prompt="The user is a farmer asking about weather, crops, alerts, or farm advice.",
+                )
+        except Exception as exc:
+            if _is_quota_error(exc):
+                return _json_error("Voice transcription quota is exhausted. Please use text chat mode for now.", 429)
+            raise
+
+        user_text = str(getattr(transcription, "text", "") or "").strip()
+        if not user_text:
+            return _json_error("Could not transcribe audio", 400)
+
+        reply_text, warning = _generate_chatbot_answer_with_fallback(user_text)
+        audio_base64 = _tts_audio_base64(reply_text, language)
+
+        response_payload = {
+            "transcript": user_text,
+            "text": reply_text,
+            "audio_base64": audio_base64,
+            "audio_mime": "audio/mpeg" if audio_base64 else None,
+        }
+        if warning:
+            response_payload["warning"] = warning
+        return jsonify(response_payload)
+    except Exception as exc:
+        if _is_quota_error(exc):
+            return _json_error("Voice chatbot quota is exhausted. Please retry shortly or use text chat.", 429)
+        return _json_error("Voice chatbot is temporarily unavailable. Please try again shortly.", 503)
+    finally:
+        db.close()
+        if os.path.exists(temp_audio_path):
+            os.remove(temp_audio_path)
 
 
 @app.post("/weather")
@@ -879,6 +1168,37 @@ def farm_settings_get(farm_id: int):
         db.close()
 
 
+@app.get("/farms/<int:farm_id>/settings/recommendations")
+def farm_settings_recommendations(farm_id: int):
+    db = SessionLocal()
+    try:
+        user, error = get_current_user(db, get_bearer_token(request.headers.get("Authorization", "")))
+        if error:
+            return _json_error(error, 401)
+
+        farm = get_farm_by_id(db, farm_id)
+        if not farm or farm.user_id != user.id:
+            return _json_error("Farm not found", 404)
+
+        rule, rationale = _recommended_rule_for_farm(farm)
+        recommended_channels = {
+            "whatsapp_enabled": True,
+            "sms_enabled": False,
+            "email_enabled": True,
+        }
+
+        return jsonify(
+            {
+                "farm": _serialize_farm(farm),
+                "recommended_rule": rule,
+                "recommended_channels": recommended_channels,
+                "rationale": rationale,
+            }
+        )
+    finally:
+        db.close()
+
+
 @app.put("/farms/<int:farm_id>/settings")
 def farm_settings_update(farm_id: int):
     payload = request.get_json(silent=True) or {}
@@ -940,6 +1260,71 @@ def farm_settings_update(farm_id: int):
         db.close()
 
 
+@app.post("/farms/<int:farm_id>/alerts/test")
+def farm_test_alert(farm_id: int):
+    payload = request.get_json(silent=True) or {}
+    custom_message = str(payload.get("message", "")).strip()
+
+    db = SessionLocal()
+    try:
+        user, error = get_current_user(db, get_bearer_token(request.headers.get("Authorization", "")))
+        if error:
+            return _json_error(error, 401)
+
+        farm = get_farm_by_id(db, farm_id)
+        if not farm or farm.user_id != user.id:
+            return _json_error("Farm not found", 404)
+
+        channel = get_or_create_notification_channel(db, farm_id)
+        channel_payload = _serialize_channel(channel)
+
+        active_channels = [
+            ch
+            for ch in ["whatsapp", "sms", "email"]
+            if bool(channel_payload.get(f"{ch}_enabled"))
+        ]
+        if not active_channels:
+            return _json_error("Enable at least one notification channel first", 400)
+
+        has_destination = any(
+            [
+                bool(channel_payload.get("whatsapp_enabled") and str(channel_payload.get("whatsapp_number", "")).strip()),
+                bool(channel_payload.get("sms_enabled") and str(channel_payload.get("sms_number", "")).strip()),
+                bool(channel_payload.get("email_enabled") and str(channel_payload.get("email_address", "")).strip()),
+            ]
+        )
+        if not has_destination:
+            return _json_error("Add contact details for enabled channels before sending a test alert", 400)
+
+        message = custom_message or "This is a test alert from AgroCast. Notification setup is active for your farm."
+        enqueue_notification_task(
+            NotificationTask(
+                farm_id=farm.id,
+                farm_name=farm.name,
+                custom_alerts=[
+                    {
+                        "title": "Test Alert",
+                        "msg": message,
+                        "severity": "moderate",
+                        "source": "manual_test",
+                    }
+                ],
+                channel_config=channel_payload,
+                retries_left=1,
+            )
+        )
+
+        return jsonify(
+            {
+                "message": "Test alert queued",
+                "farm": _serialize_farm(farm),
+                "active_channels": active_channels,
+            }
+        )
+    finally:
+        db.close()
+
+
 @app.get("/farms/<int:farm_id>/delivery-logs")
 def farm_delivery_logs(farm_id: int):
     limit = int(request.args.get("limit", 50))
@@ -991,7 +1376,7 @@ def frontend_login():
 
 @app.get("/app/<string:page_name>")
 def frontend_app_page(page_name: str):
-    allowed_pages = {"dashboard", "forecast", "map", "alerts", "insights", "admin"}
+    allowed_pages = {"dashboard", "forecast", "map", "alerts", "insights", "assistant", "admin"}
     if page_name not in allowed_pages:
         return _json_error("Page not found", 404)
 

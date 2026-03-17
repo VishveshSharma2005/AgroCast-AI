@@ -21,7 +21,7 @@ const state = {
   recoveringUi: false,
 };
 
-const APP_PAGES = new Set(["dashboard", "forecast", "map", "alerts", "insights", "admin"]);
+const APP_PAGES = new Set(["dashboard", "forecast", "map", "alerts", "insights", "assistant", "admin"]);
 
 function currentRoutePage() {
   const path = window.location.pathname || "";
@@ -42,6 +42,7 @@ const i18n = {
     tabForecast: "🌦 Weather for Your Farm",
     tabMap: "🗺 Farm Map",
     tabAlerts: "⚠ Crop Alerts",
+    tabAssistant: "💬 Chatbot",
     tabInsights: "📈 Farm Insights",
     farmsTitle: "🚜 My Farms",
     farmsHint: "(My farms)",
@@ -140,9 +141,12 @@ const i18n = {
     insightCompareActionSimilar: "Continue regular farm operations and routine checks.",
     settingsTitle: "Alert Rules & Channels",
     settingsHelpText: "Set simple limits for your farm. If crossed, alerts can be sent to WhatsApp, SMS, or email.",
+    settingsAutoHint: "Use Quick Setup to auto-fill recommended values and save in one click.",
     find: "Find",
     apply: "Apply",
     saveFarm: "➕ Add Farm",
+    quickSetupAlerts: "Quick Setup",
+    sendTestAlert: "Send Test Alert",
     saveSettings: "Save Settings",
     checkWeather: "🌦 Check Weather",
     useMyLocation: "📍 Use My Location",
@@ -160,6 +164,10 @@ const i18n = {
     noHistory: "No historical trend data yet. Run forecast for this farm to build history.",
     saveOk: "Settings updated successfully.",
     saveFail: "Failed to save settings.",
+    settingsQuickApplied: "Recommended alert setup saved.",
+    settingsSmartApplied: "Smart setup applied from farm location and crop profile.",
+    testAlertQueued: "Test alert queued. Check delivery logs in a few seconds.",
+    testAlertFailed: "Failed to queue test alert.",
     farmDeleted: "Farm deleted.",
     farmSaved: "Farm saved successfully!",
     locationDetected: "Location detected!",
@@ -219,6 +227,14 @@ const i18n = {
     mobileNavFarms: "🚜 Farms",
     mobileNavMap: "🗺 Map",
     mobileNavWeather: "🌦 Weather",
+    assistantTitle: "AgroCast Assistant",
+    assistantSubtitle: "Ask by voice and get short farming answers in text and audio.",
+    assistantListening: "Listening...",
+    assistantThinking: "Thinking...",
+    assistantMicDenied: "Microphone access denied. Allow mic access or type your question.",
+    assistantMicUnsupported: "Voice recording is not supported on this browser. Use text input.",
+    assistantEmpty: "Please ask a question first.",
+    assistantError: "Could not process your request. Please try again.",
   },
   hi: {
     brandTagline: "किसान इंटेलिजेंस हब",
@@ -226,6 +242,7 @@ const i18n = {
     tabForecast: "🌦 आपके खेत का मौसम",
     tabMap: "🗺 फार्म मैप",
     tabAlerts: "⚠ फसल अलर्ट",
+    tabAssistant: "💬 चैटबॉट",
     tabInsights: "📈 फार्म इनसाइट्स",
     farmsTitle: "🚜 मेरे खेत",
     farmsHint: "(मेरे खेत)",
@@ -324,9 +341,12 @@ const i18n = {
     insightCompareActionSimilar: "नियमित खेत कार्य और सामान्य जांच जारी रखें।",
     settingsTitle: "अलर्ट नियम और चैनल",
     settingsHelpText: "अपने फार्म के लिए सरल सीमा तय करें। सीमा पार होने पर WhatsApp, SMS या ईमेल पर अलर्ट भेजे जा सकते हैं।",
+    settingsAutoHint: "क्विक सेटअप दबाकर सुझाए गए मान एक क्लिक में सेव करें।",
     find: "खोजें",
     apply: "लागू करें",
     saveFarm: "➕ खेत जोड़ें",
+    quickSetupAlerts: "क्विक सेटअप",
+    sendTestAlert: "टेस्ट अलर्ट भेजें",
     saveSettings: "सेटिंग सेव करें",
     checkWeather: "🌦 मौसम देखें",
     useMyLocation: "📍 मेरी लोकेशन",
@@ -344,6 +364,10 @@ const i18n = {
     noHistory: "अभी इतिहास डेटा नहीं है। इस फार्म के लिए पूर्वानुमान चलाएं।",
     saveOk: "सेटिंग सफलतापूर्वक सेव हुई।",
     saveFail: "सेटिंग सेव नहीं हो सकी।",
+    settingsQuickApplied: "सुझाया गया अलर्ट सेटअप सेव हो गया।",
+    settingsSmartApplied: "फार्म लोकेशन और फसल प्रोफाइल के आधार पर स्मार्ट सेटअप लागू किया गया।",
+    testAlertQueued: "टेस्ट अलर्ट कतार में डाल दिया गया है। कुछ सेकंड बाद डिलीवरी लॉग देखें।",
+    testAlertFailed: "टेस्ट अलर्ट कतार में नहीं जा सका।",
     farmDeleted: "फार्म हटाया गया।",
     farmSaved: "खेत सफलतापूर्वक सेव हुआ!",
     locationDetected: "लोकेशन मिल गई!",
@@ -403,6 +427,14 @@ const i18n = {
     mobileNavFarms: "🚜 खेत",
     mobileNavMap: "🗺 मैप",
     mobileNavWeather: "🌦 मौसम",
+    assistantTitle: "AgroCast सहायक",
+    assistantSubtitle: "आवाज में पूछें और खेती के छोटे जवाब टेक्स्ट व ऑडियो में पाएं।",
+    assistantListening: "सुन रहा है...",
+    assistantThinking: "सोच रहा है...",
+    assistantMicDenied: "माइक्रोफोन अनुमति नहीं मिली। अनुमति दें या टेक्स्ट में पूछें।",
+    assistantMicUnsupported: "इस ब्राउज़र में वॉइस रिकॉर्डिंग समर्थित नहीं है। टेक्स्ट से पूछें।",
+    assistantEmpty: "कृपया पहले सवाल लिखें या बोलें।",
+    assistantError: "अनुरोध पूरा नहीं हो सका। फिर से कोशिश करें।",
   },
 };
 
@@ -453,6 +485,245 @@ const actionStatus = document.getElementById("actionStatus");
 let refreshTimer = null;
 let actionStatusTimer = null;
 
+const assistantChatState = {
+  initialized: false,
+  messages: [],
+  mediaRecorder: null,
+  mediaStream: null,
+  audioChunks: [],
+  isRecording: false,
+};
+
+function assistantElements() {
+  return {
+    messagesEl: document.getElementById("chat-messages"),
+    micBtn: document.getElementById("mic-btn-chat"),
+    micStatus: document.getElementById("mic-status-chat"),
+    textForm: document.getElementById("chat-text-form"),
+    inputEl: document.getElementById("chat-input"),
+  };
+}
+
+function setAssistantStatus(message, visible = true) {
+  const { micStatus } = assistantElements();
+  if (!micStatus) return;
+  micStatus.textContent = message;
+  micStatus.hidden = !visible;
+}
+
+function assistantPushMessage(role, text) {
+  const content = String(text || "").trim();
+  if (!content) return;
+  assistantChatState.messages.push({ role, text: content });
+  renderAssistantMessages();
+}
+
+function renderAssistantMessages() {
+  const { messagesEl } = assistantElements();
+  if (!messagesEl) return;
+
+  messagesEl.innerHTML = "";
+  for (const msg of assistantChatState.messages) {
+    const bubble = document.createElement("div");
+    bubble.className = `chat-message ${msg.role === "user" ? "chat-message-user" : "chat-message-assistant"}`;
+    bubble.textContent = msg.text;
+    messagesEl.appendChild(bubble);
+  }
+  messagesEl.scrollTop = messagesEl.scrollHeight;
+}
+
+function decodeBase64AudioToUrl(base64String, mime = "audio/mpeg") {
+  const clean = String(base64String || "").trim();
+  if (!clean) return null;
+
+  const binary = atob(clean);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  const blob = new Blob([bytes], { type: mime });
+  return URL.createObjectURL(blob);
+}
+
+function playAssistantAudio(base64Audio, mime) {
+  const audioUrl = decodeBase64AudioToUrl(base64Audio, mime || "audio/mpeg");
+  if (!audioUrl) return;
+
+  const audio = new Audio(audioUrl);
+  audio.addEventListener("ended", () => {
+    URL.revokeObjectURL(audioUrl);
+  });
+  audio.play().catch(() => {
+    URL.revokeObjectURL(audioUrl);
+  });
+}
+
+async function sendAssistantTextQuery(message) {
+  const response = await apiRequest("/api/chatbot-text", {
+    method: "POST",
+    body: JSON.stringify({ message, lang: state.lang }),
+  });
+
+  if (!response.ok) {
+    let detail = t("assistantError");
+    try {
+      const errorData = await response.json();
+      detail = errorData.detail || detail;
+    } catch (_err) {
+      // Keep default text when backend did not return JSON.
+    }
+    throw new Error(detail);
+  }
+
+  return response.json();
+}
+
+async function submitAssistantText() {
+  const { inputEl } = assistantElements();
+  if (!inputEl) return;
+  const userMessage = String(inputEl.value || "").trim();
+  if (!userMessage) {
+    setAssistantStatus(t("assistantEmpty"), true);
+    return;
+  }
+
+  assistantPushMessage("user", userMessage);
+  setAssistantStatus(t("assistantThinking"), true);
+
+  try {
+    const data = await sendAssistantTextQuery(userMessage);
+    assistantPushMessage("assistant", data.text || t("assistantError"));
+    playAssistantAudio(data.audio_base64, data.audio_mime);
+    if (data.warning) setAssistantStatus(data.warning, true);
+    else setAssistantStatus("", false);
+    inputEl.value = "";
+  } catch (err) {
+    assistantPushMessage("assistant", err.message || t("assistantError"));
+    setAssistantStatus(err.message || t("assistantError"), true);
+  }
+}
+
+async function submitAssistantVoice(audioBlob) {
+  const formData = new FormData();
+  formData.append("audio", audioBlob, "chat-question.webm");
+  formData.append("lang", state.lang);
+
+  const headers = {};
+  if (state.accessToken) headers.Authorization = `Bearer ${state.accessToken}`;
+
+  const response = await fetch("/api/chatbot-voice", {
+    method: "POST",
+    headers,
+    body: formData,
+  });
+
+  if (!response.ok) {
+    let detail = t("assistantError");
+    try {
+      const errorData = await response.json();
+      detail = errorData.detail || detail;
+    } catch (_err) {
+      // Keep default text when backend did not return JSON.
+    }
+    throw new Error(detail);
+  }
+
+  return response.json();
+}
+
+function bindAssistantMicEvents() {
+  const { micBtn } = assistantElements();
+  if (!micBtn) return;
+
+  const startRecording = () => {
+    if (!assistantChatState.mediaRecorder) {
+      setAssistantStatus(t("assistantMicUnsupported"), true);
+      return;
+    }
+    if (assistantChatState.mediaRecorder.state !== "inactive") return;
+
+    assistantChatState.audioChunks = [];
+    assistantChatState.isRecording = true;
+    setAssistantStatus(t("assistantListening"), true);
+    assistantChatState.mediaRecorder.start();
+    micBtn.classList.add("recording");
+  };
+
+  const stopRecording = () => {
+    if (!assistantChatState.mediaRecorder) return;
+    if (assistantChatState.mediaRecorder.state === "inactive") return;
+
+    assistantChatState.isRecording = false;
+    setAssistantStatus(t("assistantThinking"), true);
+    assistantChatState.mediaRecorder.stop();
+    micBtn.classList.remove("recording");
+  };
+
+  micBtn.addEventListener("mousedown", startRecording);
+  micBtn.addEventListener("mouseup", stopRecording);
+  micBtn.addEventListener("mouseleave", () => {
+    if (assistantChatState.isRecording) stopRecording();
+  });
+
+  micBtn.addEventListener("touchstart", (event) => {
+    event.preventDefault();
+    startRecording();
+  }, { passive: false });
+  micBtn.addEventListener("touchend", (event) => {
+    event.preventDefault();
+    stopRecording();
+  }, { passive: false });
+}
+
+async function initAssistantChat() {
+  if (assistantChatState.initialized) return;
+  if (currentRoutePage() !== "assistant") return;
+
+  const { messagesEl, textForm } = assistantElements();
+  if (!messagesEl) return;
+
+  assistantChatState.initialized = true;
+  assistantChatState.messages = [];
+
+  if (textForm) {
+    textForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      await submitAssistantText();
+    });
+  }
+
+  if (!navigator.mediaDevices || typeof MediaRecorder === "undefined") {
+    setAssistantStatus(t("assistantMicUnsupported"), true);
+    return;
+  }
+
+  try {
+    assistantChatState.mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    assistantChatState.mediaRecorder = new MediaRecorder(assistantChatState.mediaStream);
+    assistantChatState.mediaRecorder.ondataavailable = (event) => {
+      if (event.data && event.data.size > 0) assistantChatState.audioChunks.push(event.data);
+    };
+    assistantChatState.mediaRecorder.onstop = async () => {
+      const audioBlob = new Blob(assistantChatState.audioChunks, { type: "audio/webm" });
+      assistantChatState.audioChunks = [];
+      try {
+        const data = await submitAssistantVoice(audioBlob);
+        if (data.transcript) assistantPushMessage("user", data.transcript);
+        assistantPushMessage("assistant", data.text || t("assistantError"));
+        playAssistantAudio(data.audio_base64, data.audio_mime);
+        if (data.warning) setAssistantStatus(data.warning, true);
+        else setAssistantStatus("", false);
+      } catch (err) {
+        assistantPushMessage("assistant", err.message || t("assistantError"));
+        setAssistantStatus(err.message || t("assistantError"), true);
+      }
+    };
+    bindAssistantMicEvents();
+  } catch (_err) {
+    setAssistantStatus(t("assistantMicDenied"), true);
+  }
+}
+
 function setLoading(isLoading) {
   if (!appView) return;
   appView.classList.toggle("loading", Boolean(isLoading));
@@ -475,14 +746,15 @@ function t(key) {
 
 function applyTranslations() {
   const ids = [
-    "brandTagline", "tabDashboard", "tabForecast", "tabMap", "tabAlerts", "tabInsights", "farmsTitle",
+    "brandTagline", "tabDashboard", "tabForecast", "tabMap", "tabAlerts", "tabAssistant", "tabInsights", "farmsTitle",
     "heroTitle", "heroSubtitle", "metricTempTitle", "metricSoilTitle", "metricNdviTitle", "metricWindTitle",
     "mapTitle", "ndviLegendText", "forecastHeaderTime", "forecastHeaderTemp", "forecastHeaderHumidity",
-    "forecastHeaderRain", "alertsTitle", "alertsHint", "adviceTitle", "adviceHint", "adviceStepsTitle", "historyChartTitle", "comparisonChartTitle", "insightsSimpleTitle", "insightsSimpleHint", "settingsTitle", "settingsHelpText",
+    "forecastHeaderRain", "alertsTitle", "alertsHint", "adviceTitle", "adviceHint", "adviceStepsTitle", "historyChartTitle", "comparisonChartTitle", "insightsSimpleTitle", "insightsSimpleHint", "settingsTitle", "settingsHelpText", "settingsAutoHint",
     "farmSelectionLabel", "farmModalTitle", "farmModalNameLabel", "farmModalCropLabel", "farmModalSizeLabel",
     "farmModalSaveBtn", "farmModalCancelBtn", "farmsHint", "gpsHint", "mapGuideBubble", "howToUseTitle", "guideStep1",
     "guideStep2", "guideStep3", "guideStep4", "hearInstructionsHint", "tempOutlookTitle", "humidityRainTitle",
     "hyperlocalTitle", "statusTitle", "forecastSimpleHeading", "forecastCardsHint", "forecastChartTitle", "forecastTimelineTitle", "forecastTableTitle",
+    "assistantTitle", "assistantSubtitle",
   ];
 
   for (const id of ids) {
@@ -494,6 +766,8 @@ function applyTranslations() {
   const applyPresetBtn = document.getElementById("applyPresetBtn");
   const farmModalSaveBtn = document.getElementById("farmModalSaveBtn");
   const saveSettingsBtn = document.getElementById("saveSettingsBtn");
+  const quickSetupAlertsBtn = document.getElementById("quickSetupAlertsBtn");
+  const sendTestAlertBtn = document.getElementById("sendTestAlertBtn");
   const logoutBtn = document.getElementById("logoutBtn");
   const gpsBtn = document.getElementById("gpsBtn");
   const checkWeatherBtn = document.getElementById("checkWeatherBtn");
@@ -507,6 +781,8 @@ function applyTranslations() {
   if (locationSearchBtn) locationSearchBtn.textContent = t("find");
   if (applyPresetBtn) applyPresetBtn.textContent = t("apply");
   if (farmModalSaveBtn) farmModalSaveBtn.textContent = t("farmModalSaveBtn");
+  if (quickSetupAlertsBtn) quickSetupAlertsBtn.textContent = t("quickSetupAlerts");
+  if (sendTestAlertBtn) sendTestAlertBtn.textContent = t("sendTestAlert");
   if (saveSettingsBtn) saveSettingsBtn.textContent = t("saveSettings");
   if (logoutBtn) logoutBtn.textContent = t("logout");
   if (gpsBtn) gpsBtn.textContent = t("useMyLocation");
@@ -542,6 +818,7 @@ function setActiveMobileNav(page) {
     dashboard: isFarmsAnchor ? "farms" : "dashboard",
     insights: "dashboard",
     alerts: "dashboard",
+    assistant: "dashboard",
     forecast: "forecast",
     map: "map",
   };
@@ -2466,6 +2743,95 @@ async function saveFarmSettings(event) {
   if (settingsMsg) settingsMsg.textContent = response.ok ? t("saveOk") : t("saveFail");
 }
 
+function applyRecommendedAlertInputs(recommendation = null) {
+  const rule = recommendation?.recommended_rule || {};
+  const channels = recommendation?.recommended_channels || {};
+
+  document.getElementById("ruleMaxTemp").value = Number(rule.max_temp_threshold ?? 38);
+  document.getElementById("ruleMinNdvi").value = Number(rule.min_ndvi_threshold ?? 0.35);
+  document.getElementById("ruleMinSoil").value = Number(rule.min_soil_moisture_threshold ?? 0.2);
+  document.getElementById("ruleMaxWind").value = Number(rule.max_wind_threshold ?? 28);
+  document.getElementById("ruleMaxRain").value = Number(rule.max_precip_threshold ?? 75);
+  document.getElementById("ruleEnabled").checked = true;
+
+  document.getElementById("channelWhatsappEnabled").checked = Boolean(channels.whatsapp_enabled ?? true);
+  document.getElementById("channelSmsEnabled").checked = Boolean(channels.sms_enabled ?? false);
+  document.getElementById("channelEmailEnabled").checked = Boolean(channels.email_enabled ?? true);
+
+  const username = String(state.username || "farmer").trim().toLowerCase();
+  const safeUser = username.replace(/[^a-z0-9._-]/g, "") || "farmer";
+  const suggestedEmail = safeUser.includes("@") ? safeUser : `${safeUser}@example.com`;
+
+  const whatsappEl = document.getElementById("channelWhatsappNumber");
+  const smsEl = document.getElementById("channelSmsNumber");
+  const emailEl = document.getElementById("channelEmailAddress");
+
+  if (whatsappEl && !String(whatsappEl.value || "").trim()) whatsappEl.value = "+91";
+  if (smsEl && !String(smsEl.value || "").trim()) smsEl.value = "+91";
+  if (emailEl && !String(emailEl.value || "").trim()) emailEl.value = suggestedEmail;
+}
+
+async function fetchFarmSettingRecommendation() {
+  if (!state.selectedFarmId) return null;
+  const response = await apiRequest(`/farms/${state.selectedFarmId}/settings/recommendations`, { method: "GET" });
+  if (!response.ok) return null;
+  try {
+    return await response.json();
+  } catch (_err) {
+    return null;
+  }
+}
+
+async function quickSetupAlerts() {
+  if (!state.selectedFarmId) {
+    if (settingsMsg) settingsMsg.textContent = "Select a farm first.";
+    return;
+  }
+
+  const recommendation = await fetchFarmSettingRecommendation();
+  applyRecommendedAlertInputs(recommendation);
+  const form = document.getElementById("settingsForm");
+  if (form) {
+    form.requestSubmit();
+  }
+
+  if (settingsMsg) {
+    const rationale = String(recommendation?.rationale || "").trim();
+    settingsMsg.textContent = rationale
+      ? `${t("settingsSmartApplied")} (${rationale})`
+      : t("settingsQuickApplied");
+  }
+}
+
+async function sendTestAlertNow() {
+  if (!state.selectedFarmId) {
+    if (settingsMsg) settingsMsg.textContent = "Select a farm first.";
+    return;
+  }
+
+  const response = await apiRequest(`/farms/${state.selectedFarmId}/alerts/test`, {
+    method: "POST",
+    body: JSON.stringify({
+      message: `Demo alert from AgroCast at ${new Date().toLocaleString()}`,
+    }),
+  });
+
+  if (!response.ok) {
+    let detail = t("testAlertFailed");
+    try {
+      const data = await response.json();
+      detail = data.detail || detail;
+    } catch (_err) {
+      // Keep default error text when response is not JSON.
+    }
+    if (settingsMsg) settingsMsg.textContent = detail;
+    return;
+  }
+
+  if (settingsMsg) settingsMsg.textContent = t("testAlertQueued");
+  await loadDeliveryLogs();
+}
+
 async function loadDeliveryLogs() {
   const body = document.getElementById("deliveryLogsBody");
   if (!body) return;
@@ -2666,6 +3032,10 @@ document.addEventListener("keydown", (event) => {
 
 const settingsForm = document.getElementById("settingsForm");
 if (settingsForm) settingsForm.addEventListener("submit", saveFarmSettings);
+const quickSetupAlertsBtn = document.getElementById("quickSetupAlertsBtn");
+if (quickSetupAlertsBtn) quickSetupAlertsBtn.addEventListener("click", quickSetupAlerts);
+const sendTestAlertBtn = document.getElementById("sendTestAlertBtn");
+if (sendTestAlertBtn) sendTestAlertBtn.addEventListener("click", sendTestAlertNow);
 
 if (statePresetSelect) statePresetSelect.addEventListener("change", onStatePresetChange);
 
@@ -2792,6 +3162,7 @@ if (toggleDropPinBtn) {
   updateLastUpdated(localStorage.getItem("lastUpdatedAt") || "");
   syncRouteVisibility();
   switchTab(currentRoutePage());
+  await initAssistantChat();
   try {
     await loadPresets();
     await loadFarms();

@@ -15,3 +15,6 @@ python-jose[cryptography]
 earthengine-api
 alembic
 protobuf<5
+openai
+google-genai
+gTTS

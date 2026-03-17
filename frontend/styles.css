@@ -306,6 +306,17 @@ body {
   gap: 8px;
 }
 
+.settings-actions {
+  margin-top: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.settings-actions .btn {
+  min-width: 170px;
+}
+
 .farm-modal-backdrop {
   position: fixed;
   inset: 0;
@@ -1155,6 +1166,28 @@ td {
   font-size: 0.9rem;
 }
 
+.settings-enable-row {
+  margin-top: -2px;
+}
+
+.settings-channels {
+  display: grid;
+  gap: 10px;
+}
+
+.channel-row {
+  display: grid;
+  grid-template-columns: 170px 1fr;
+  gap: 12px;
+  align-items: center;
+}
+
+.channel-row label {
+  display: grid;
+  gap: 6px;
+  font-size: 0.9rem;
+}
+
 .inline-check {
   display: flex !important;
   align-items: center;
@@ -1164,6 +1197,71 @@ td {
 .status-msg {
   min-height: 20px;
   color: var(--muted);
+}
+
+.chat-hero-card {
+  background: linear-gradient(140deg, #ecf7e7 0%, #ffffff 72%);
+}
+
+.chat-card {
+  display: grid;
+  gap: 12px;
+}
+
+.chat-messages {
+  max-height: 52vh;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 10px;
+  background: linear-gradient(180deg, #f8fcf4 0%, #ffffff 100%);
+  display: grid;
+  gap: 8px;
+}
+
+.chat-message {
+  max-width: min(88%, 700px);
+  padding: 9px 11px;
+  border-radius: 12px;
+  line-height: 1.4;
+  font-weight: 600;
+}
+
+.chat-message-user {
+  justify-self: end;
+  background: #e6f1ff;
+  border: 1px solid #bfd6f3;
+  color: #274468;
+  border-bottom-right-radius: 4px;
+}
+
+.chat-message-assistant {
+  justify-self: start;
+  background: #eff9ef;
+  border: 1px solid #bfe0bf;
+  color: #214931;
+  border-bottom-left-radius: 4px;
+}
+
+.chat-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+#mic-btn-chat.recording {
+  background: linear-gradient(135deg, #b33b2b 0%, #cf5d49 100%);
+}
+
+.chat-text-form {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+}
+
+#chat-input {
+  min-height: 48px;
 }
 
 .muted {
@@ -1241,7 +1339,9 @@ td {
   .location-search,
   .preset-row,
   .location-form,
-  .settings-grid {
+  .chat-text-form,
+  .settings-grid,
+  .channel-row {
     grid-template-columns: 1fr;
   }
 
@@ -1284,6 +1384,14 @@ td {
 
   .farm-picker-row {
     margin-bottom: 10px;
+  }
+
+  .chat-message {
+    max-width: 100%;
+  }
+
+  .chat-messages {
+    max-height: 46vh;
   }
 
   .main {

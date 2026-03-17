@@ -59,6 +59,10 @@ set ENABLE_GEE=true
 set GEE_PROJECT=your-gcp-project-id
 set GEE_SERVICE_ACCOUNT=service-account@project.iam.gserviceaccount.com
 set GEE_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----\n"
+
+# Voice Assistant (Whisper + Gemini)
+set OPENAI_API_KEY=your-openai-api-key
+set GEMINI_API_KEY=your-gemini-api-key
 ```
 
 3. Train model (optional; auto-trained on first forecast if missing):
@@ -114,6 +118,64 @@ http://127.0.0.1:8000/login
 - Insights: show trend chart, comparison chart, alert settings, delivery logs
 - (Admin login) Admin tab: load users and role management
 
+## Live Notification Demo Guide (Email + WhatsApp)
+
+Use this sequence to show real-time alert delivery to judges.
+
+1. Open PowerShell in project root and activate venv:
+```powershell
+.\.venv\Scripts\Activate.ps1
+```
+
+2. Set live provider environment variables in the same terminal:
+```powershell
+$env:ENABLE_LIVE_ALERT_DISPATCH="true"
+
+$env:TWILIO_ACCOUNT_SID="ACxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+$env:TWILIO_AUTH_TOKEN="xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+$env:TWILIO_WHATSAPP_FROM="whatsapp:+14155238886"
+$env:TWILIO_SMS_FROM="+1234567890"
+
+$env:SMTP_HOST="smtp.gmail.com"
+$env:SMTP_PORT="587"
+$env:SMTP_USERNAME="yourmail@gmail.com"
+$env:SMTP_PASSWORD="your_app_password"
+$env:SMTP_FROM="yourmail@gmail.com"
+$env:SMTP_USE_TLS="true"
+```
+
+3. Start app:
+```powershell
+python backend_api.py
+```
+
+4. Open:
+```text
+http://127.0.0.1:8000/login
+```
+
+5. In app (farmer account):
+- Select a farm.
+- Go to Insights.
+- Click Quick Setup (now uses farm location + crop profile recommendations).
+- Enter recipient WhatsApp number and email if blank.
+- Click Save Settings.
+- Click Send Test Alert.
+
+6. Show judges:
+- Incoming WhatsApp and email on device/inbox.
+- Delivery Logs table in Insights.
+
+Twilio Sandbox note:
+- Join sandbox from recipient number before demo.
+- Keep recipient number in international format (example: +91XXXXXXXXXX).
+
+Troubleshooting checklist:
+- Use /forecast endpoint (not /api/forecast).
+- Ensure ENABLE_LIVE_ALERT_DISPATCH=true.
+- Recheck TWILIO_* and SMTP_* values.
+- If provider fails, show Delivery Logs details as transparent proof of dispatch attempts.
+
 ## Backend Feature Flow (How It Works)
 
 1. Authentication and session:
@@ -145,6 +207,7 @@ http://127.0.0.1:8000/login
 - `GET /farms/{farm_id}/history`
 - `POST /farms/compare`
 - `GET/PUT /farms/{farm_id}/settings` for alert thresholds/channels
+- `GET /farms/{farm_id}/settings/recommendations` for smart farm/crop-based threshold suggestions
 - `GET /farms/{farm_id}/delivery-logs` for WhatsApp/SMS/email audit trail
 
 5. Notification and reliability:
@@ -180,6 +243,8 @@ Both scripts now start the same integrated app on port 8000.
 - `POST /weather`
 - `POST /satellite`
 - `POST /forecast`
+- `POST /api/chatbot-text`
+- `POST /api/chatbot-voice`
 - `GET /locations/search?q=indore`
 - `GET /locations/presets`
 - `GET /farms`
@@ -189,6 +254,7 @@ Both scripts now start the same integrated app on port 8000.
 - `POST /farms/compare`
 - `GET /farms/{farm_id}/settings`
 - `PUT /farms/{farm_id}/settings`
+- `GET /farms/{farm_id}/settings/recommendations`
 - `GET /farms/{farm_id}/delivery-logs?limit=25`
 - `GET /admin/users` (admin only)
 - `PATCH /admin/users/{username}/role` (admin only)
