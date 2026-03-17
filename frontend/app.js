@@ -44,6 +44,7 @@ const i18n = {
     tabAlerts: "⚠ Crop Alerts",
     tabAssistant: "💬 Chatbot",
     tabInsights: "📈 Farm Insights",
+    farmSidebarToggle: "🚜 My Farms",
     farmsTitle: "🚜 My Farms",
     farmsHint: "(My farms)",
     farmSelectionLabel: "Choose Your Farm",
@@ -79,6 +80,12 @@ const i18n = {
     forecastHeaderTemp: "Pred Temp",
     forecastHeaderHumidity: "Humidity",
     forecastHeaderRain: "Rain Prob",
+    forecastHeaderStatus: "Field Status",
+    forecastHeaderAdviceAction: "Farmer Action",
+    forecastNow: "Now",
+    forecastStatusGoodShort: "Good",
+    forecastStatusModerateShort: "Moderate",
+    forecastStatusRiskShort: "Risk",
     forecastSimpleHeading: "Weather for today and the next few hours",
     forecastCardsHint: "Simple weather view for quick farm decisions.",
     forecastChartTitle: "Forecast Trend",
@@ -154,6 +161,9 @@ const i18n = {
     gpsHint: "(Use my location)",
     addFarmHint: "(Add farm)",
     logout: "Logout",
+    profileMenuLabel: "Profile menu",
+    profileRoleFarmer: "Farmer",
+    profileRoleAdmin: "Admin",
     loggedOut: "Not logged in",
     login: "Login",
     signup: "Signup",
@@ -244,6 +254,7 @@ const i18n = {
     tabAlerts: "⚠ फसल अलर्ट",
     tabAssistant: "💬 चैटबॉट",
     tabInsights: "📈 फार्म इनसाइट्स",
+    farmSidebarToggle: "🚜 मेरे खेत",
     farmsTitle: "🚜 मेरे खेत",
     farmsHint: "(मेरे खेत)",
     farmSelectionLabel: "अपना खेत चुनें",
@@ -279,6 +290,12 @@ const i18n = {
     forecastHeaderTemp: "अनुमानित तापमान",
     forecastHeaderHumidity: "आर्द्रता",
     forecastHeaderRain: "वर्षा संभावना",
+    forecastHeaderStatus: "खेत स्थिति",
+    forecastHeaderAdviceAction: "किसान कार्रवाई",
+    forecastNow: "अभी",
+    forecastStatusGoodShort: "अच्छा",
+    forecastStatusModerateShort: "मध्यम",
+    forecastStatusRiskShort: "जोखिम",
     forecastSimpleHeading: "आज और अगले कुछ घंटों का मौसम",
     forecastCardsHint: "खेत के त्वरित निर्णय के लिए सरल मौसम दृश्य।",
     forecastChartTitle: "पूर्वानुमान ट्रेंड",
@@ -354,6 +371,9 @@ const i18n = {
     gpsHint: "(मेरी लोकेशन इस्तेमाल करें)",
     addFarmHint: "(खेत जोड़ें)",
     logout: "लॉगआउट",
+    profileMenuLabel: "प्रोफाइल मेनू",
+    profileRoleFarmer: "किसान",
+    profileRoleAdmin: "एडमिन",
     loggedOut: "लॉगिन नहीं है",
     login: "लॉगिन",
     signup: "साइनअप",
@@ -460,6 +480,9 @@ const authSubmitBtn = document.getElementById("authSubmitBtn");
 const loginModeBtn = document.getElementById("loginModeBtn");
 const signupModeBtn = document.getElementById("signupModeBtn");
 const profileCard = document.getElementById("profileCard");
+const profileMenu = document.getElementById("profileMenu");
+const profileMenuToggleBtn = document.getElementById("profileMenuToggle");
+const profileDropdown = document.getElementById("profileDropdown");
 const adminTabBtn = document.getElementById("adminTabBtn");
 
 const latInput = document.getElementById("latInput");
@@ -481,6 +504,8 @@ const farmModalCancelBtn = document.getElementById("farmModalCancelBtn");
 const settingsMsg = document.getElementById("settingsMsg");
 const gpsStatus = document.getElementById("gpsStatus");
 const actionStatus = document.getElementById("actionStatus");
+const farmSidebar = document.getElementById("farmSidebar");
+const farmSidebarToggleBtn = document.getElementById("farmSidebarToggle");
 
 let refreshTimer = null;
 let actionStatusTimer = null;
@@ -746,6 +771,7 @@ function t(key) {
 
 function applyTranslations() {
   const ids = [
+    "farmSidebarToggle",
     "brandTagline", "tabDashboard", "tabForecast", "tabMap", "tabAlerts", "tabAssistant", "tabInsights", "farmsTitle",
     "heroTitle", "heroSubtitle", "metricTempTitle", "metricSoilTitle", "metricNdviTitle", "metricWindTitle",
     "mapTitle", "ndviLegendText", "forecastHeaderTime", "forecastHeaderTemp", "forecastHeaderHumidity",
@@ -769,6 +795,7 @@ function applyTranslations() {
   const quickSetupAlertsBtn = document.getElementById("quickSetupAlertsBtn");
   const sendTestAlertBtn = document.getElementById("sendTestAlertBtn");
   const logoutBtn = document.getElementById("logoutBtn");
+  const profileMenuToggle = document.getElementById("profileMenuToggle");
   const gpsBtn = document.getElementById("gpsBtn");
   const checkWeatherBtn = document.getElementById("checkWeatherBtn");
   const mapLocateBtn = document.getElementById("mapLocateBtn");
@@ -785,6 +812,10 @@ function applyTranslations() {
   if (sendTestAlertBtn) sendTestAlertBtn.textContent = t("sendTestAlert");
   if (saveSettingsBtn) saveSettingsBtn.textContent = t("saveSettings");
   if (logoutBtn) logoutBtn.textContent = t("logout");
+  if (profileMenuToggle) {
+    profileMenuToggle.setAttribute("aria-label", t("profileMenuLabel"));
+    profileMenuToggle.title = t("profileMenuLabel");
+  }
   if (gpsBtn) gpsBtn.textContent = t("useMyLocation");
   if (checkWeatherBtn) checkWeatherBtn.textContent = t("checkWeather");
   if (mapLocateBtn) mapLocateBtn.textContent = t("useMyLocation");
@@ -812,8 +843,36 @@ function applyTranslations() {
   setActiveMobileNav(currentRoutePage());
 }
 
+function roleLabel(role) {
+  return String(role || "").toLowerCase() === "admin" ? t("profileRoleAdmin") : t("profileRoleFarmer");
+}
+
+function renderProfileCard() {
+  if (!profileCard) return;
+
+  const isLoggedIn = Boolean(state.accessToken && state.username);
+  if (!isLoggedIn) {
+    profileCard.innerHTML = `<p class='muted'>${t("loggedOut")}</p>`;
+    return;
+  }
+
+  const safeName = String(state.username || "Farmer");
+  profileCard.innerHTML = `<strong>${safeName}</strong><p class='muted'>${roleLabel(state.role)}</p>`;
+}
+
+function toggleProfileMenu(forceOpen = null) {
+  if (!profileMenuToggleBtn || !profileDropdown) return;
+  const nextOpen = forceOpen == null ? profileDropdown.hidden : Boolean(forceOpen);
+  profileDropdown.hidden = !nextOpen;
+  profileMenuToggleBtn.setAttribute("aria-expanded", String(nextOpen));
+}
+
+function closeProfileMenu() {
+  toggleProfileMenu(false);
+}
+
 function setActiveMobileNav(page) {
-  const isFarmsAnchor = String(window.location.hash || "") === "#farmsTitle";
+  const isFarmsAnchor = String(window.location.hash || "") === "#farmsTitle" || Boolean(farmSidebar?.classList.contains("open"));
   const map = {
     dashboard: isFarmsAnchor ? "farms" : "dashboard",
     insights: "dashboard",
@@ -829,6 +888,23 @@ function setActiveMobileNav(page) {
     const isActive = btnTarget === activeTarget;
     btn.classList.toggle("active", isActive);
   }
+}
+
+function isNarrowViewport() {
+  return window.matchMedia("(max-width: 800px)").matches;
+}
+
+function toggleFarmSidebar(forceOpen = null) {
+  if (!farmSidebar || !farmSidebarToggleBtn) return;
+  if (!isNarrowViewport()) {
+    farmSidebar.classList.remove("open");
+    farmSidebarToggleBtn.setAttribute("aria-expanded", "false");
+    return;
+  }
+
+  const nextOpen = forceOpen == null ? !farmSidebar.classList.contains("open") : Boolean(forceOpen);
+  farmSidebar.classList.toggle("open", nextOpen);
+  farmSidebarToggleBtn.setAttribute("aria-expanded", String(nextOpen));
 }
 
 function setLanguage(lang) {
@@ -1213,16 +1289,14 @@ function showAuth() {
   }
   if (authView) authView.hidden = false;
   if (appView) appView.hidden = true;
-  if (profileCard) profileCard.innerHTML = `<p class='muted'>${t("loggedOut")}</p>`;
+  renderProfileCard();
+  closeProfileMenu();
 }
 
 function showApp() {
   if (authView) authView.hidden = true;
   if (appView) appView.hidden = false;
-  if (profileCard) profileCard.innerHTML = `
-    <strong>${state.username}</strong>
-    <p class='muted' style='margin:4px 0 0;'>Role: ${state.role}</p>
-  `;
+  renderProfileCard();
 
   if (adminTabBtn) adminTabBtn.hidden = state.role !== "admin";
   if (latInput) latInput.value = state.lat;
@@ -1400,36 +1474,52 @@ function renderForecastCards(predictions) {
     return;
   }
 
-  container.innerHTML = rows.map((row, idx) => {
+  const tableRows = rows.map((row, idx) => {
     const dt = new Date(row.datetime);
-    const slot = Number.isNaN(dt.getTime())
-      ? "--"
-      : dt.toLocaleString([], {
-          weekday: "short",
-          day: "numeric",
-          month: "short",
-          hour: "numeric",
-          minute: "2-digit",
-        });
+    const slot = Number.isNaN(dt.getTime()) ? "--" : compactDateTimeLabel(row.datetime);
     const temp = Number(row.predicted_temp) || 0;
     const rain = Number(row.predicted_precip) || 0;
     const humidity = Number(row.predicted_humidity) || 0;
     const status = classifyForecastStatus(temp, rain, humidity);
     const advice = forecastAdvice(temp, rain, humidity);
+    const icon = status.cls === "good" ? "🟢" : status.cls === "moderate" ? "🟡" : "🔴";
+    const shortStatus = status.cls === "good"
+      ? t("forecastStatusGoodShort")
+      : status.cls === "moderate"
+        ? t("forecastStatusModerateShort")
+        : t("forecastStatusRiskShort");
 
     return `
-      <article class="forecast-card forecast-card-${status.cls}">
-        <div class="forecast-card-head">
-          <strong>📅 ${idx === 0 ? "Now" : slot}</strong>
-          <span class="forecast-chip forecast-chip-${status.cls}">${status.cls === "good" ? "🟢" : status.cls === "moderate" ? "🟡" : "🔴"} ${status.text}</span>
-        </div>
-        <p>🌡 Temp: ${fmt(temp, 1, " C")}</p>
-        <p>🌧 Rain: ${rainWord(rain)} (${fmt(rain, 0, "%")})</p>
-        <p>💧 Humidity: ${humidityWord(humidity)} (${fmt(humidity, 0, "%")})</p>
-        <p class="forecast-advice">⚠ ${advice}</p>
-      </article>
+      <tr>
+        <td><strong>${idx === 0 ? t("forecastNow") : slot}</strong></td>
+        <td>${fmt(temp, 1, " C")}</td>
+        <td>${fmt(humidity, 0, "%")}</td>
+        <td>${fmt(rain, 0, "%")} (${rainWord(rain)})</td>
+        <td><span class="forecast-chip forecast-chip-${status.cls}">${icon} ${shortStatus}</span></td>
+        <td class="forecast-advice-cell">${advice}</td>
+      </tr>
     `;
   }).join("");
+
+  container.innerHTML = `
+    <div class="forecast-structured-wrap">
+      <table class="forecast-structured-table">
+        <thead>
+          <tr>
+            <th>${t("forecastHeaderTime")}</th>
+            <th>${t("forecastHeaderTemp")}</th>
+            <th>${t("forecastHeaderHumidity")}</th>
+            <th>${t("forecastHeaderRain")}</th>
+            <th>${t("forecastHeaderStatus")}</th>
+            <th>${t("forecastHeaderAdviceAction")}</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${tableRows}
+        </tbody>
+      </table>
+    </div>
+  `;
 }
 
 function renderForecastQuickChart(predictions) {
@@ -3028,6 +3118,7 @@ document.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && state.pendingFarmModal) {
     resolveFarmCreateModal({ save: false });
   }
+  if (event.key === "Escape") closeProfileMenu();
 });
 
 const settingsForm = document.getElementById("settingsForm");
@@ -3052,6 +3143,7 @@ for (const navBtn of document.querySelectorAll(".nav-btn")) {
     const navToggleBtn = document.getElementById("navToggleBtn");
     if (navWrap) navWrap.classList.remove("open");
     if (navToggleBtn) navToggleBtn.setAttribute("aria-expanded", "false");
+    toggleFarmSidebar(false);
     goToPage(navBtn.dataset.tab);
   });
 }
@@ -3066,8 +3158,36 @@ if (navToggleBtn && navWrap) {
   });
 }
 
+if (profileMenuToggleBtn) {
+  profileMenuToggleBtn.addEventListener("click", (event) => {
+    event.stopPropagation();
+    toggleProfileMenu();
+  });
+}
+
+if (profileDropdown) {
+  profileDropdown.addEventListener("click", (event) => {
+    event.stopPropagation();
+  });
+}
+
+document.addEventListener("click", (event) => {
+  if (!profileMenu) return;
+  if (!profileMenu.contains(event.target)) closeProfileMenu();
+});
+
+if (farmSidebarToggleBtn) {
+  farmSidebarToggleBtn.addEventListener("click", () => {
+    toggleFarmSidebar();
+    setActiveMobileNav(currentRoutePage());
+  });
+}
+
 const logoutBtn = document.getElementById("logoutBtn");
-if (logoutBtn) logoutBtn.addEventListener("click", doLogout);
+if (logoutBtn) logoutBtn.addEventListener("click", () => {
+  closeProfileMenu();
+  doLogout();
+});
 const loadUsersBtn = document.getElementById("loadUsersBtn");
 if (loadUsersBtn) loadUsersBtn.addEventListener("click", loadAdminUsers);
 
@@ -3084,10 +3204,7 @@ for (const btn of document.querySelectorAll(".mobile-nav-btn")) {
   btn.addEventListener("click", () => {
     const target = btn.getAttribute("data-mobile-nav");
     if (target === "farms") {
-      if (currentRoutePage() !== "dashboard") {
-        window.location.href = "/app/dashboard#farmsTitle";
-        return;
-      }
+      toggleFarmSidebar(true);
       const farmsTitle = document.getElementById("farmsTitle");
       if (farmsTitle) farmsTitle.scrollIntoView({ behavior: "smooth", block: "start" });
       setActiveMobileNav("dashboard");
@@ -3162,6 +3279,7 @@ if (toggleDropPinBtn) {
   updateLastUpdated(localStorage.getItem("lastUpdatedAt") || "");
   syncRouteVisibility();
   switchTab(currentRoutePage());
+  if (String(window.location.hash || "") === "#farmsTitle") toggleFarmSidebar(true);
   await initAssistantChat();
   try {
     await loadPresets();
@@ -3205,6 +3323,11 @@ window.addEventListener("pageshow", () => {
     }
   }
   syncRouteVisibility();
+  toggleFarmSidebar(false);
+});
+
+window.addEventListener("resize", () => {
+  toggleFarmSidebar(false);
 });
 
 window.addEventListener("error", () => {
