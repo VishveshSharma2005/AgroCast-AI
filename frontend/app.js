@@ -584,9 +584,58 @@ function playAssistantAudio(base64Audio, mime) {
 }
 
 async function sendAssistantTextQuery(message) {
+  const forecast = state.forecastBundle;
+  let context = null;
+
+  if (forecast && typeof forecast === "object") {
+    const summary = forecast.summary || {};
+    const satellite = forecast.satellite || {};
+    const alerts = Array.isArray(forecast.alerts) ? forecast.alerts : [];
+
+    const summaryPayload = {
+      max_pred_temp: Number.isFinite(summary.max_pred_temp) ? summary.max_pred_temp : null,
+      avg_humidity: Number.isFinite(summary.avg_humidity) ? summary.avg_humidity : null,
+      max_precip: Number.isFinite(summary.max_precip) ? summary.max_precip : null,
+    };
+
+    const satellitePayload = {
+      NDVI: Number.isFinite(satellite.NDVI) ? satellite.NDVI : null,
+      Soil_Moisture: Number.isFinite(satellite.Soil_Moisture) ? satellite.Soil_Moisture : null,
+      Surface_Temp: Number.isFinite(satellite.Surface_Temp) ? satellite.Surface_Temp : null,
+    };
+
+    const alertsPayload = alerts.slice(0, 5).map((alertItem) => ({
+      title: alertItem && alertItem.title ? String(alertItem.title) : null,
+      risk: alertItem && alertItem.risk ? String(alertItem.risk) : null,
+      level: alertItem && alertItem.level ? String(alertItem.level) : null,
+    }));
+
+    const adviceText = typeof forecast.advice === "string" ? forecast.advice : null;
+
+    const hasSummary =
+      summaryPayload.max_pred_temp !== null
+      || summaryPayload.avg_humidity !== null
+      || summaryPayload.max_precip !== null;
+    const hasSatellite =
+      satellitePayload.NDVI !== null
+      || satellitePayload.Soil_Moisture !== null
+      || satellitePayload.Surface_Temp !== null;
+    const hasAlerts = alertsPayload.length > 0;
+    const hasAdvice = Boolean(adviceText);
+
+    if (hasSummary || hasSatellite || hasAlerts || hasAdvice) {
+      context = {
+        summary: summaryPayload,
+        satellite: satellitePayload,
+        alerts: alertsPayload,
+        advice: adviceText,
+      };
+    }
+  }
+
   const response = await apiRequest("/api/chatbot-text", {
     method: "POST",
-    body: JSON.stringify({ message, lang: state.lang }),
+    body: JSON.stringify({ message, lang: state.lang || "en", context }),
   });
 
   if (!response.ok) {
@@ -656,60 +705,62 @@ async function submitAssistantVoice(audioBlob) {
   return response.json();
 }
 
-function bindAssistantMicEvents() {
+function bindAssistantMicEvents(recognition) {
   const { micBtn } = assistantElements();
   if (!micBtn) return;
 
   const startRecording = () => {
-    if (!assistantChatState.mediaRecorder) {
-      setAssistantStatus(t("assistantMicUnsupported"), true);
-      return;
+    try {
+      // Set language based on app language
+      recognition.lang = state.lang === "hi" ? "hi-IN" : "en-US";
+      recognition.start();
+      setAssistantStatus(t("assistantListening"), true);
+      micBtn.classList.add("recording");
+    } catch (e) {
+      // Ignore if already started
     }
-    if (assistantChatState.mediaRecorder.state !== "inactive") return;
-
-    assistantChatState.audioChunks = [];
-    assistantChatState.isRecording = true;
-    setAssistantStatus(t("assistantListening"), true);
-    assistantChatState.mediaRecorder.start();
-    micBtn.classList.add("recording");
   };
 
   const stopRecording = () => {
-    if (!assistantChatState.mediaRecorder) return;
-    if (assistantChatState.mediaRecorder.state === "inactive") return;
-
-    assistantChatState.isRecording = false;
-    setAssistantStatus(t("assistantThinking"), true);
-    assistantChatState.mediaRecorder.stop();
+    recognition.stop();
     micBtn.classList.remove("recording");
   };
 
+  // Desktop mouse interactions: hold-to-talk
   micBtn.addEventListener("mousedown", startRecording);
   micBtn.addEventListener("mouseup", stopRecording);
-  micBtn.addEventListener("mouseleave", () => {
-    if (assistantChatState.isRecording) stopRecording();
-  });
+  micBtn.addEventListener("mouseleave", stopRecording);
 
-  micBtn.addEventListener("touchstart", (event) => {
-    event.preventDefault();
-    startRecording();
-  }, { passive: false });
-  micBtn.addEventListener("touchend", (event) => {
-    event.preventDefault();
-    stopRecording();
-  }, { passive: false });
+  // Mobile touch support
+  micBtn.addEventListener(
+    "touchstart",
+    (event) => {
+      event.preventDefault();
+      startRecording();
+    },
+    { passive: false }
+  );
+  micBtn.addEventListener(
+    "touchend",
+    (event) => {
+      event.preventDefault();
+      stopRecording();
+    },
+    { passive: false }
+  );
 }
 
 async function initAssistantChat() {
   if (assistantChatState.initialized) return;
   if (currentRoutePage() !== "assistant") return;
 
-  const { messagesEl, textForm } = assistantElements();
+  const { messagesEl, textForm, inputEl, micBtn } = assistantElements();
   if (!messagesEl) return;
 
   assistantChatState.initialized = true;
   assistantChatState.messages = [];
 
+  // Handle text submission (unchanged)
   if (textForm) {
     textForm.addEventListener("submit", async (event) => {
       event.preventDefault();
@@ -717,36 +768,50 @@ async function initAssistantChat() {
     });
   }
 
-  if (!navigator.mediaDevices || typeof MediaRecorder === "undefined") {
+  // NEW: native browser speech recognition
+  const SpeechRecognition =
+    window.SpeechRecognition || window.webkitSpeechRecognition;
+
+  if (!SpeechRecognition) {
     setAssistantStatus(t("assistantMicUnsupported"), true);
+    if (micBtn) micBtn.disabled = true;
     return;
   }
 
-  try {
-    assistantChatState.mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    assistantChatState.mediaRecorder = new MediaRecorder(assistantChatState.mediaStream);
-    assistantChatState.mediaRecorder.ondataavailable = (event) => {
-      if (event.data && event.data.size > 0) assistantChatState.audioChunks.push(event.data);
-    };
-    assistantChatState.mediaRecorder.onstop = async () => {
-      const audioBlob = new Blob(assistantChatState.audioChunks, { type: "audio/webm" });
-      assistantChatState.audioChunks = [];
-      try {
-        const data = await submitAssistantVoice(audioBlob);
-        if (data.transcript) assistantPushMessage("user", data.transcript);
-        assistantPushMessage("assistant", data.text || t("assistantError"));
-        playAssistantAudio(data.audio_base64, data.audio_mime);
-        if (data.warning) setAssistantStatus(data.warning, true);
-        else setAssistantStatus("", false);
-      } catch (err) {
-        assistantPushMessage("assistant", err.message || t("assistantError"));
-        setAssistantStatus(err.message || t("assistantError"), true);
-      }
-    };
-    bindAssistantMicEvents();
-  } catch (_err) {
-    setAssistantStatus(t("assistantMicDenied"), true);
-  }
+  const recognition = new SpeechRecognition();
+  recognition.interimResults = false;
+  recognition.maxAlternatives = 1;
+
+  recognition.onresult = async (event) => {
+    const transcript = event.results[0][0].transcript || "";
+
+    if (inputEl) {
+      inputEl.value = transcript;
+    }
+
+    if (!transcript.trim()) {
+      setAssistantStatus(t("assistantEmpty"), true);
+      return;
+    }
+
+    setAssistantStatus(t("assistantThinking"), true);
+    await submitAssistantText();
+  };
+
+  recognition.onerror = (event) => {
+    console.error("Speech Recognition Error:", event.error);
+    if (event.error !== "no-speech") {
+      setAssistantStatus("Mic error: " + event.error, true);
+    } else {
+      setAssistantStatus("", false);
+    }
+  };
+
+  recognition.onend = () => {
+    if (micBtn) micBtn.classList.remove("recording");
+  };
+
+  bindAssistantMicEvents(recognition);
 }
 
 function setLoading(isLoading) {

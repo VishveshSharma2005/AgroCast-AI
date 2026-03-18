@@ -74,9 +74,41 @@ app = Flask(
 )
 app.config["JSON_SORT_KEYS"] = False
 
-openai_client = OpenAI(api_key=os.getenv("OPENAI_API_KEY")) if OpenAI is not None else None
-gemini_api_key = os.getenv("GEMINI_API_KEY")
-gemini_client = GeminiClient(api_key=gemini_api_key) if GeminiClient is not None and gemini_api_key else None
+_openai_client: Any | None = None
+_openai_api_key_cached: str | None = None
+_gemini_client: Any | None = None
+_gemini_api_key_cached: str | None = None
+
+
+def _get_openai_client() -> Any | None:
+    global _openai_client, _openai_api_key_cached
+    api_key = os.getenv("OPENAI_API_KEY")
+    if OpenAI is None or not api_key:
+        return None
+    if _openai_client is None or _openai_api_key_cached != api_key:
+        _openai_client = OpenAI(api_key=api_key)
+        _openai_api_key_cached = api_key
+    return _openai_client
+
+
+def _get_gemini_client() -> Any | None:
+    global _gemini_client, _gemini_api_key_cached
+    api_key = _get_gemini_api_key()
+    if GeminiClient is None or not api_key:
+        return None
+    if _gemini_client is None or _gemini_api_key_cached != api_key:
+        _gemini_client = GeminiClient(api_key=api_key)
+        _gemini_api_key_cached = api_key
+    return _gemini_client
+
+
+def _get_gemini_api_key() -> str | None:
+    # Accept common environment variable names used by Gemini SDK examples.
+    for name in ("GEMINI_API_KEY", "GOOGLE_API_KEY", "GENAI_API_KEY"):
+        value = os.getenv(name)
+        if value:
+            return value
+    return None
 
 
 def _json_error(detail: str, status_code: int):
@@ -96,21 +128,21 @@ def _validate_lat_lon(payload: dict[str, Any]) -> tuple[float, float] | tuple[No
 
 
 def _chatbot_dependencies_error() -> str | None:
-    if openai_client is None:
+    if _get_openai_client() is None:
         return "Whisper dependency is not configured. Install openai and set OPENAI_API_KEY."
     if not os.getenv("OPENAI_API_KEY"):
         return "Missing OPENAI_API_KEY environment variable."
-    if gemini_client is None:
+    if _get_gemini_client() is None:
         return "Gemini dependency is not configured. Install google-genai and set GEMINI_API_KEY."
-    if not os.getenv("GEMINI_API_KEY"):
-        return "Missing GEMINI_API_KEY environment variable."
+    if not _get_gemini_api_key():
+        return "Missing Gemini API key. Set GEMINI_API_KEY (or GOOGLE_API_KEY / GENAI_API_KEY)."
     if gTTS is None:
         return "Text-to-speech dependency is not configured. Install gTTS."
     return None
 
 
 def _chatbot_voice_dependencies_error() -> str | None:
-    if openai_client is None:
+    if _get_openai_client() is None:
         return "Whisper dependency is not configured. Install openai and set OPENAI_API_KEY."
     if not os.getenv("OPENAI_API_KEY"):
         return "Missing OPENAI_API_KEY environment variable."
@@ -126,6 +158,16 @@ def _is_quota_error(exc: Exception) -> bool:
         "exceeded your current quota",
         "error code: 429",
         "status': 'resource_exhausted'",
+    ]
+    return any(marker in text for marker in markers)
+
+
+def _is_model_not_found_error(exc: Exception) -> bool:
+    text = str(exc).lower()
+    markers = [
+        "404 not_found",
+        "model is not found",
+        "is not supported for generatecontent",
     ]
     return any(marker in text for marker in markers)
 
@@ -153,13 +195,100 @@ def _generate_chatbot_answer_with_fallback(user_text: str) -> tuple[str, str | N
     try:
         return _generate_chatbot_answer(user_text), None
     except Exception as exc:
+        fallback = _fallback_chatbot_answer(user_text)
+        error_text = str(exc).lower()
+        if "gemini client not available" in error_text or "no api key was provided" in error_text:
+            return fallback, "Gemini API key is missing in backend runtime environment; set GEMINI_API_KEY (or GOOGLE_API_KEY / GENAI_API_KEY)."
+        if _is_model_not_found_error(exc):
+            return fallback, "Gemini model is unavailable for this project/key. Using offline guidance response."
         if _is_quota_error(exc):
-            fallback = _fallback_chatbot_answer(user_text)
             return fallback, "AI quota exhausted, using offline guidance response."
-        raise
+        return fallback, "AI service is unavailable, using offline guidance response."
+
+
+def _build_chat_context_text(payload: dict[str, Any] | None) -> str:
+    if not isinstance(payload, dict):
+        return ""
+
+    lines: list[str] = []
+
+    summary = payload.get("summary") or {}
+    satellite = payload.get("satellite") or {}
+    alerts = payload.get("alerts") or []
+    advice = payload.get("advice")
+
+    try:
+        max_temp = float(summary.get("max_pred_temp"))
+    except (TypeError, ValueError):
+        max_temp = None
+    try:
+        avg_humidity = float(summary.get("avg_humidity"))
+    except (TypeError, ValueError):
+        avg_humidity = None
+    try:
+        max_precip = float(summary.get("max_precip"))
+    except (TypeError, ValueError):
+        max_precip = None
+
+    summary_bits: list[str] = []
+    if max_temp is not None:
+        summary_bits.append(f"max predicted temp: {max_temp:.1f}C")
+    if avg_humidity is not None:
+        summary_bits.append(f"avg humidity: {avg_humidity:.0f}%")
+    if max_precip is not None:
+        summary_bits.append(f"max rain probability: {max_precip:.0f}%")
+    if summary_bits:
+        lines.append("Summary: " + ", ".join(summary_bits))
+
+    try:
+        ndvi = float(satellite.get("NDVI"))
+    except (TypeError, ValueError):
+        ndvi = None
+    try:
+        soil = float(satellite.get("Soil_Moisture"))
+    except (TypeError, ValueError):
+        soil = None
+    try:
+        surface = float(satellite.get("Surface_Temp"))
+    except (TypeError, ValueError):
+        surface = None
+
+    satellite_bits: list[str] = []
+    if ndvi is not None:
+        satellite_bits.append(f"NDVI: {ndvi:.2f}")
+    if soil is not None:
+        satellite_bits.append(f"Soil moisture index: {soil:.2f}")
+    if surface is not None:
+        satellite_bits.append(f"Surface temp index: {surface:.2f}")
+    if satellite_bits:
+        lines.append("Satellite: " + ", ".join(satellite_bits))
+
+    if isinstance(alerts, list):
+        alert_lines: list[str] = []
+        for item in alerts[:5]:
+            if not isinstance(item, dict):
+                continue
+            title = str(item.get("title") or "").strip()
+            risk = str(item.get("risk") or "").strip()
+            level = str(item.get("level") or "").strip()
+            if not title and not risk and not level:
+                continue
+            label = ", ".join(part for part in [title, risk, level] if part)
+            alert_lines.append(f"- {label}")
+        if alert_lines:
+            lines.append("Alerts:")
+            lines.extend(alert_lines)
+
+    if isinstance(advice, str) and advice.strip():
+        lines.append("Advice summary: " + advice.strip())
+
+    if not lines:
+        return ""
+    return "Farm context for today:\n" + "\n".join(lines)
 
 
 def _generate_chatbot_answer(user_text: str) -> str:
+    gemini_client = _get_gemini_client()
     if gemini_client is None:
         raise RuntimeError("Gemini client not available")
 
@@ -169,14 +298,35 @@ def _generate_chatbot_answer(user_text: str) -> str:
         "Answer in one or two short, simple sentences. "
         "Use clear, conversational language and avoid technical jargon."
     )
-    response = gemini_client.models.generate_content(
-        model="gemini-2.0-flash",
-        contents=prompt,
-    )
-    text = str(getattr(response, "text", "") or "").strip()
-    if not text:
-        return "I can help with weather, crops, and farm alerts. Please ask in simple words."
-    return text
+    model_candidates = [
+        "gemini-2.5-flash",
+        "models/gemini-2.5-flash",
+        "gemini-2.0-flash",
+        "models/gemini-2.0-flash",
+        "gemini-2.0-flash-lite",
+        "models/gemini-2.0-flash-lite",
+        "gemini-1.5-flash",
+        "models/gemini-1.5-flash",
+        "gemini-1.5-flash-8b",
+        "models/gemini-1.5-flash-8b",
+    ]
+    last_error: Exception | None = None
+
+    for model_name in model_candidates:
+        try:
+            response = gemini_client.models.generate_content(
+                model=model_name,
+                contents=prompt,
+            )
+            text = str(getattr(response, "text", "") or "").strip()
+            if text:
+                return text
+        except Exception as exc:
+            last_error = exc
+
+    if last_error is not None:
+        raise last_error
+    return "I can help with weather, crops, and farm alerts. Please ask in simple words."
 
 
 def _tts_audio_base64(text: str, lang: str) -> str | None:
@@ -192,6 +342,9 @@ def _tts_audio_base64(text: str, lang: str) -> str | None:
         tts.save(temp_audio_path)
         with open(temp_audio_path, "rb") as audio_file:
             return base64.b64encode(audio_file.read()).decode("ascii")
+    except Exception:
+        # Keep chatbot text responses available even when TTS service is unreachable.
+        return None
     finally:
         if os.path.exists(temp_audio_path):
             os.remove(temp_audio_path)
@@ -537,6 +690,10 @@ def refresh_access_token():
 def chatbot_text():
     payload = request.get_json(silent=True) or {}
     user_text = str(payload.get("message", "")).strip()
+    raw_context = payload.get("context")
+    context_payload = raw_context if isinstance(raw_context, dict) else None
+    context_text = _build_chat_context_text(context_payload)
+    effective_text = f"{user_text}\n\n{context_text}" if context_text else user_text
     language = str(payload.get("lang", "en")).strip().lower() or "en"
 
     if len(user_text) < 2:
@@ -548,7 +705,7 @@ def chatbot_text():
         if error:
             return _json_error(error, 401)
 
-        reply_text, warning = _generate_chatbot_answer_with_fallback(user_text)
+        reply_text, warning = _generate_chatbot_answer_with_fallback(effective_text)
         audio_base64 = _tts_audio_base64(reply_text, language)
         response_payload = {
             "transcript": user_text,
@@ -601,6 +758,9 @@ def chatbot_voice():
 
         try:
             with open(temp_audio_path, "rb") as stream:
+                openai_client = _get_openai_client()
+                if openai_client is None:
+                    return _json_error("Whisper dependency is not configured. Install openai and set OPENAI_API_KEY.", 503)
                 transcription = openai_client.audio.transcriptions.create(
                     model="whisper-1",
                     file=stream,
